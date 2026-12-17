@@ -4,7 +4,7 @@ import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import spec from '../../contract/parts.json' with { type: 'json' }
 import { makeDrop } from './drop.ts'
 import { mount, metrics, type Facility, type Plugin, type Robot, type Sensor } from './layout.ts'
-import { decode, subscribe, type Link, type State } from './stream.ts'
+import { commands, decode, subscribe, type Link, type State } from './stream.ts'
 
 declare const __CONTRACT_SHA__: string
 declare const __PLUGINS__: Plugin[]
@@ -137,7 +137,7 @@ export async function addRobot(scene: T.Scene, loader: GLTFLoader, robot: Robot,
     if (!obj) throw Error('Unknown joint node ' + node)
     return { obj, axis: new T.Vector3(x, z, -y), type, field, start: obj.position.clone(), rotation: obj.quaternion.clone() }
   })
-  type Pose = { t: number; source: string; joints: Record<string, number> }
+  type Pose = { t: number; source: string; joints: Record<string, number>; target?: number }
   const parse = (line: string): Pose => {
     if (hand) return decode(line)
     const p = JSON.parse(line)
@@ -147,11 +147,38 @@ export async function addRobot(scene: T.Scene, loader: GLTFLoader, robot: Robot,
   }
   let link: Link = 'Connecting'
   let pose: Pose | undefined
+  let target: number | null = null
+  let facilityLive = false
+  const shared = robot.stream === '/ws/state'
+  const endpoint = robot.command
+  const writable = () => !!hand && !!endpoint && (endpoint === '/cmd') === shared &&
+    link === 'Live' && (!shared || facilityLive) && target !== null
+  const queue = commands(writable, problem, endpoint)
   const close = subscribe({ ...robot, parse, hz: robot.hz ?? spec.solver.stream_hz, offset: 1 },
-    state => { pose = state }, value => { link = value }, problem)
+    state => {
+      pose = state
+      if (!shared && !queue.busy()) target = state.target ?? state.joints.crank ?? null
+    }, value => { link = value }, problem)
+  let snapshot = { contacts: 0, state: null as State | null, opening: 0 }
   return {
     robot, deck, local, hand,
     link: () => link,
+    facility(frame: Facility, live: boolean) {
+      facilityLive = live
+      if (shared && !queue.busy()) target = frame.target
+    },
+    command(value: number) {
+      if (!writable()) return
+      target = value
+      return queue.command(value)
+    },
+    telemetry() {
+      return {
+        lastState: snapshot.state, opening: snapshot.opening, robotLink: link,
+        browserContacts: snapshot.contacts, colliderX: local?.positions() ?? [],
+        blockHeight: local?.height() ?? null, target: writable() ? target : null,
+      }
+    },
     update(dt: number) {
       if (pose) for (const { obj, type, start, rotation, axis, field } of drives) {
         const value = pose.joints[field]
@@ -159,11 +186,23 @@ export async function addRobot(scene: T.Scene, loader: GLTFLoader, robot: Robot,
         else obj.position.copy(start).addScaledVector(axis, value)
       }
       const contacts = local?.step(dt) ?? 0
-      return {
+      snapshot = {
         contacts, state: hand && pose ? pose as State : null,
         opening: hand?.opening() ?? 0,
       }
+      return snapshot
     },
-    dispose() { close(); local?.dispose() },
+    dispose() { link = 'Offline'; close(); local?.dispose() },
+  }
+}
+
+export function cartControls(carts: Awaited<ReturnType<typeof addRobot>>[], focus: () => string) {
+  const byId = new Map(carts.map(cart => [cart.robot.id, cart]))
+  const selected = () => byId.get(focus())
+  return {
+    selected,
+    command: (value: number) => selected()?.command(value),
+    drop: () => selected()?.local?.drop(),
+    telemetry: () => selected()?.telemetry(),
   }
 }

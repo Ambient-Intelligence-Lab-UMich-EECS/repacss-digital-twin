@@ -29,6 +29,7 @@ def validate_plugins(layout):
     mounts = {m["id"]: m for m in layout["mounts"]}
     racks = {r["id"] for r in positions(layout, "rack")}
     used = set(mounts) | {layout["pod"]["id"], layout["room"]["id"]}
+    commands, streams = set(), set()
     for obj in positions(layout) + layout["fixtures"] + layout["pod"]["doors"] + layout["rows"]:
         used.add(obj["id"])
         used.update(item["id"] for item in obj.get("elevation", []))
@@ -50,6 +51,19 @@ def validate_plugins(layout):
                 raise ValueError("Invalid robot cart")
             joints = plugin.get("joints")
             if joints == "contract/parts.json":
+                command = plugin.get("command")
+                if command is not None:
+                    stream = plugin["stream"]
+                    cart_stream = f'/ws/robots/{plugin["id"]}'
+                    cart_command = f'/api/robots/{plugin["id"]}/cmd'
+                    if (not isinstance(command, str) or not command.startswith(("/api/", "/cmd"))
+                            or (command == "/cmd") != (stream == "/ws/state")
+                            or ((stream.startswith("/ws/robots/") or command.startswith("/api/robots/"))
+                                and (stream != cart_stream or command != cart_command))
+                            or command in commands or stream in streams):
+                        raise ValueError("Invalid or duplicate gripper command or stream")
+                    commands.add(command)
+                    streams.add(stream)
                 continue
             if not isinstance(joints, list) or not joints:
                 raise ValueError("Missing robot joint bindings")

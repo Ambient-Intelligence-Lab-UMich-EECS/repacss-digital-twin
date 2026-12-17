@@ -26,6 +26,13 @@ OUT = ROOT / "build/acceptance"
 GOLDEN = ROOT / "acceptance/golden"
 WEB = ROOT / "web"
 SEED = 37
+PHOTO_MIN_F1 = .33
+GLB_LIMIT = 5_000_000
+METRICS = {
+    "inletC": (18, 27, "°C"),
+    "powerKW": (0, 12, "kW"),
+    "utilisation": (0, 100, "%"),
+}
 VIEWPORT = {"width": 1280, "height": 840}
 HTTP = build_opener(ProxyHandler({}))
 
@@ -130,10 +137,37 @@ def check_command(before, target, received, state):
         require(abs(x-state["colliderX"][i]) < .0001, "Stale Rapier finger collider")
 
 
+def structural_edges(image):
+    scaled = cv2.resize(image, (800, 600), interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(scaled, cv2.COLOR_BGR2GRAY)
+    segments = cv2.createLineSegmentDetector(cv2.LSD_REFINE_STD).detect(gray)[0]
+    edges = np.zeros(gray.shape, dtype=np.uint8)
+    if segments is not None:
+        for line in segments.reshape(-1, 4):
+            if np.linalg.norm(line[:2] - line[2:]) > 40:
+                x, y, u, v = np.rint(line).astype(int)
+                cv2.line(edges, (x, y), (u, v), 1)
+    return edges
+
+
+def structural_f1(image, reference):
+    a, b = structural_edges(image), structural_edges(reference)
+    if not a.any() or not b.any():
+        return 0.
+
+    def matched(source, target):
+        distance = cv2.distanceTransform(1-target, cv2.DIST_L2, 5)
+        return float(np.mean(distance[source > 0] <= 6))
+
+    precision, recall = matched(a, b), matched(b, a)
+    return 2*precision*recall/(precision+recall) if precision+recall else 0.
+
+
 def photo_match(image, refs):
     path = next(refs.glob("IMG_7624*.webp"), None)
     if not path:
-        return {"status": "skipped", "reason": "No local IMG_7624 reference in refs/repacss/enclosure"}
+        return {"status": "skipped" if refs.is_dir() else "unverified",
+                "reason": "No local IMG_7624 reference in refs/repacss/enclosure"}
     reference = cv2.imread(str(path))
     require(reference is not None, "Unreadable IMG_7624")
     height, width = reference.shape[:2]
@@ -142,10 +176,48 @@ def photo_match(image, refs):
         grey = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
         canny = cv2.Canny(cv2.GaussianBlur(grey, (5, 5), 1), 48, 128)
         return cv2.cvtColor(canny, cv2.COLOR_GRAY2BGR)
-    return {"status": "measured", "reference": path.name, "edge_ssim": compare(edges(resized), edges(reference))["ssim"]}
+    return {"status": "measured", "reference": path.name, "structural_f1": structural_f1(image, reference),
+            "minimum_f1": PHOTO_MIN_F1, "edge_ssim": compare(edges(resized), edges(reference))["ssim"]}
+
+
+class Unverified(Exception):
+    """The profile has no matching backend or reference."""
+
+
+def check_photo(result, image, refs, corners):
+    result["photo_match"] = match = photo_match(image, refs)
+    if match["status"] != "measured":
+        match["status"] = "unverified"
+        raise Unverified(match["reason"])
+    require(match["structural_f1"] >= PHOTO_MIN_F1, "Aisle structural edge F1 below 0.33")
+    expected = np.array([[567, 210], [657, 204], [563, 317], [649, 324]])
+    require(np.shape(corners) == expected.shape, "Missing north door corners")
+    match["max_corner_error_px"] = float(np.linalg.norm(corners-expected, axis=1).max())
+    require(match["max_corner_error_px"] < 12, "Aisle door projection error")
+
+
+def gpu_flags(platform, override=False):
+    flags = ["--enable-gpu"]
+    if platform == "darwin":
+        flags.append("--use-angle=metal")
+    if override:
+        flags.extend(["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"])
+    return flags
+
+
+def check_backend(page, result, stage):
+    backend, seed = page.evaluate("[window.__twin.backend, window.__twin.seed]")
+    result["backend"] = backend
+    result.setdefault("backends", {})[stage] = backend
+    require(seed == SEED, "Wrong seed")
+    require(backend in ("WebGPU", "WebGL2"), "Unknown backend")
+    if result["profile"] == "webgpu" and backend == "WebGL2":
+        raise Unverified(f"WebGPU unavailable at {stage}. The renderer used WebGL2.")
+    require(backend.lower() == result["profile"], "WebGL2 was not forced")
 
 
 def screenshot(page, result, update):
+    check_backend(page, result, "capture")
     name = result["profile"] + ".png"
     path, golden = OUT / name, GOLDEN / name
     page.locator("canvas").screenshot(path=str(path), animations="disabled")
@@ -153,6 +225,7 @@ def screenshot(page, result, update):
     require(image is not None and image.std() > 12, "Empty frame")
     assets = hashes(WEB / "dist/assets")
     result["sha256"] = assets
+    check_backend(page, result, "golden")
     if update:
         GOLDEN.mkdir(exist_ok=True)
         result["golden"] = "recorded"
@@ -163,6 +236,25 @@ def screenshot(page, result, update):
     verify_golden(golden, assets)
     result["diff"] = diff = compare(image, cv2.imread(str(golden)))
     require(diff["ssim"] >= 0.98 and diff["mean_abs_pixel_diff"] <= 2.5, "Golden mismatch")
+
+
+def check_overlay(metric, frame, overlay, limits, colors):
+    """Compare the viewer to the socket data, with independent units and limits."""
+    lo, hi, unit = METRICS[metric]
+    require(limits == [str(lo), f"{hi} {unit}"], f"Wrong {metric} legend")
+    require(len(frame["racks"]) > 1 and frame["racks"].keys() == overlay.keys() == colors.keys(),
+            "Rack set mismatch")
+    expected = {}
+    for key, readings in frame["racks"].items():
+        value = readings[metric] * (100 if metric == "utilisation" else 1)
+        expected[key] = min(1., max(0., (value-lo)/(hi-lo)))
+        require(abs(expected[key]-overlay[key]) < 1e-6, f"Incorrect {metric} for {key}")
+    # BGR channel difference measures the blue-to-orange direction independently
+    # of exposure. Leave headroom for a 5 Hz tick during the screenshot.
+    warmth = {k: float(rgb[2])-float(rgb[0]) for k, rgb in colors.items()}
+    pairs = [(a, b) for a in expected for b in expected if expected[b]-expected[a] >= .15]
+    require(pairs and all(warmth[b] > warmth[a]+1 for a, b in pairs), f"Wrong {metric} colour order")
+    return {"racks": len(expected), "limits": limits, "ordered_pairs": len(pairs), "time": frame["t"]}
 
 
 def hall_checks(page, result, frames):
@@ -209,20 +301,35 @@ def hall_checks(page, result, frames):
     require(all(n["id"] in diagram.inner_text() for n in item["elevation"]), "Missing equipment")
     result["selected"] = key
 
-    def patch():
+    def patches():
         image = cv2.imdecode(np.frombuffer(canvas.screenshot(), np.uint8), cv2.IMREAD_COLOR)
-        return image[y-6:y+6, x-12:x+12].astype(np.float32)
+        samples = {}
+        for rack in positions(layout, "rack"):
+            rx, ry = int(w/2+rack["at"][0]*px), int(h/2-rack["at"][1]*px)
+            samples[rack["id"]] = image[ry-5:ry+5, rx-10:rx+10].astype(np.float32)
+        return samples
 
-    natural = patch()
-    page.locator('[data-metric="inletC"]').click()
-    page.wait_for_function("window.__twin.metric === 'inletC'")
-    first = patch()
-    value = page.evaluate("id => window.__twin.overlay[id]", key)
-    page.wait_for_function("([id,v]) => Math.abs(window.__twin.overlay[id]-v) > .12", arg=[key, value])
-    second = patch()
-    change = float(np.abs(first-second).mean())
-    require(float(np.abs(natural-first).mean()) > 5 and change > 1, "Rack colour did not follow live data")
-    result["overlay_pixel_change"] = change
+    natural = patches()[key]
+    result["overlays"] = {}
+    for metric in METRICS:
+        page.locator(f'[data-metric="{metric}"]').click()
+        page.wait_for_function("m => window.__twin.metric === m", arg=metric)
+        legend = page.locator(".legend")
+        require(legend.is_visible(), "Missing legend")
+        limits = [legend.locator(f'[data-limit="{end}"]').inner_text() for end in ("min", "max")]
+        samples = patches()
+        frame, overlay = page.evaluate("[window.__twin.lastFacility, window.__twin.overlay]")
+        received = next((f for f in reversed(frames) if f == frame), None)
+        require(received is not None, "Overlay frame did not arrive on the facility socket")
+        colors = {k: patch.mean(axis=(0, 1)) for k, patch in samples.items()}
+        result["overlays"][metric] = check_overlay(metric, received, overlay, limits, colors)
+        if metric == "inletC":
+            page.wait_for_function("([id,v]) => Math.abs(window.__twin.overlay[id]-v) > .12",
+                                   arg=[key, overlay[key]])
+            change = float(np.abs(samples[key]-patches()[key]).mean())
+            require(float(np.abs(natural-samples[key]).mean()) > 5 and change > 1,
+                    "Rack colour did not follow live data")
+            result["overlay_pixel_change"] = change
     page.get_by_role("button", name="Natural").click()
     page.get_by_role("button", name="Gripper cart").click()
     page.wait_for_function("window.__twin.view === 'robot'")
@@ -236,8 +343,9 @@ def exercise(page, url, profile, result, update):
 
     def socket_opened(ws):
         sockets.append(ws.url)
-        channel = robot if ws.url.endswith("/ws/state") else facility
-        ws.on("framereceived", lambda payload: channel.append(json.loads(payload)))
+        for suffix, channel in (("/ws/state", robot), ("/ws/facility", facility)):
+            if ws.url.endswith(suffix):
+                ws.on("framereceived", lambda payload, frames=channel: frames.append(json.loads(payload)))
 
     page.on("websocket", socket_opened)
     page.add_init_script("""
@@ -253,12 +361,9 @@ def exercise(page, url, profile, result, update):
     query = f"?renderer={profile}&seed={SEED}"
     page.goto(url + query)
     page.wait_for_function("window.__twin?.ready && window.__twin.fps > 0")
+    check_backend(page, result, "live")
     state = page.evaluate("window.__twin")
-    result["backend"] = state["backend"]
     result["asset"] = state["asset"]
-    require(state["seed"] == SEED, "Wrong seed")
-    require(state["backend"] in ("WebGPU", "WebGL2"), "Unknown backend")
-    require(profile != "webgl2" or state["backend"] == "WebGL2", "WebGL2 was not forced")
     for endpoint in ("/ws/state", "/ws/facility"):
         require(any(ws.endswith(endpoint) for ws in sockets), "Missing socket "+endpoint)
     require(state["lastState"]["source"] == "mujoco", "Unexpected replay fallback: " + json.dumps({k: v for k, v in state.items() if k not in ("lastFacility",)})[:600])
@@ -296,7 +401,6 @@ def exercise(page, url, profile, result, update):
         check_pose(sample)
     result["motion_samples"] = len(samples)
     require(not errors, "Console error")
-    supported = profile != "webgpu" or result["backend"] == "WebGPU"
     page.get_by_role("button", name="Drop test block").click()
     page.wait_for_function("window.__twin.browserContacts > 0 && window.__twin.blockHeight > .09")
     result["browser_local_contacts"] = page.evaluate("window.__twin.browserContacts")
@@ -305,6 +409,7 @@ def exercise(page, url, profile, result, update):
     sockets.clear()
     page.goto(url + query + "&mode=replay&view=robot")
     page.wait_for_function("window.__twin?.ready && window.__twin.lastState.source === 'replay'")
+    check_backend(page, result, "replay")
     page.wait_for_function("window.samples.length > 2 && window.__twin.lastState.joints.crank > 0.7")
     require(not sockets and slider.is_disabled(), "Static replay used a socket or accepted commands")
     check_replay(page.evaluate("window.samples"))
@@ -315,36 +420,38 @@ def exercise(page, url, profile, result, update):
     page.set_viewport_size({"width": 800, "height": 600})
     page.goto(url + query + "&camera=IMG_7624&mode=replay")
     page.wait_for_function("window.__twin?.ready && window.__twin.fps > 0")
+    check_backend(page, result, "aisle")
     aisle = OUT / (profile+"-aisle.png")
     page.locator("canvas").screenshot(path=str(aisle))
-    result["photo_match"] = photo_match(cv2.imread(str(aisle)), ROOT / "refs/repacss/enclosure")
     require(not errors, "Console error")
-    if supported:
-        page.set_viewport_size(VIEWPORT)
-        page.goto(url + query + "&view=robot")
-        page.wait_for_function("""window.__twin?.ready && window.__twin.fps > 0 &&
-          window.__twin.lastState.source === 'mujoco' && window.__twin.target === 1.6 &&
-          window.__twin.lastState.joints.crank > 1.5999""")
-        require(slider.input_value() == "1.6", "New client missed the shared target")
-        screenshot(page, result, update)
-    else:
-        result["reason"] = "WebGPU unavailable. The renderer used WebGL2."
+    check_photo(result, cv2.imread(str(aisle)), ROOT / "refs/repacss/enclosure",
+                page.evaluate("window.__twin.doorCorners"))
+    page.set_viewport_size(VIEWPORT)
+    page.goto(url + query + "&view=robot")
+    page.wait_for_function("window.__twin?.ready && window.__twin.fps > 0")
+    check_backend(page, result, "robot")
+    page.wait_for_function("""window.__twin.lastState.source === 'mujoco' && window.__twin.target === 1.6 &&
+      window.__twin.lastState.joints.crank > 1.5999""")
+    require(slider.input_value() == "1.6", "New client missed the shared target")
+    screenshot(page, result, update)
     require(not errors, "Console error")
-    result["status"] = ("recorded" if update else "pass") if supported else "unverified"
+    result["status"] = "recorded" if update else "pass"
 
 
-def run(update):
+def run(update, override=False):
     from playwright.sync_api import sync_playwright
 
     OUT.mkdir(parents=True, exist_ok=True)
-    report = {"seed": SEED, "viewport": VIEWPORT, "profiles": [], "status": "fail"}
+    flags = gpu_flags(sys.platform, override)
+    report = {"seed": SEED, "viewport": VIEWPORT, "profiles": [], "status": "fail",
+              "platform": sys.platform, "gpu_override": override, "chromium_args": flags}
     try:
         glb = WEB / "dist/assets/gripper.opt.glb"
         report["glb_bytes"] = glb.stat().st_size
-        require(0 < report["glb_bytes"] < 5_000_000, "GLB size exceeds the budget")
+        require(0 < report["glb_bytes"] < GLB_LIMIT, "GLB size exceeds the budget")
         hall = glb.with_name("hall.opt.glb")
         report["hall_bytes"] = hall.stat().st_size
-        require(0 < report["hall_bytes"] <= 15_000_000, "Hall exceeds the budget")
+        require(0 < report["hall_bytes"] < GLB_LIMIT, "Hall exceeds the budget")
         require(hashes(glb.parent) == hashes(ROOT / "artifacts"), "Stale web assets")
         with ExitStack() as stack:
             api_port = str(port())
@@ -357,7 +464,7 @@ def run(update):
                                                 "127.0.0.1", "--strictPort", "--port", vite_port],
                                         WEB, url, {**os.environ, "TWIN_API": api}))
             playwright = stack.enter_context(sync_playwright())
-            browser = playwright.chromium.launch(headless=True, args=["--enable-gpu", "--use-angle=metal", "--enable-unsafe-webgpu", "--ignore-gpu-blocklist"])
+            browser = playwright.chromium.launch(headless=True, args=flags)
             stack.callback(browser.close)
             for profile in ("webgl2", "webgpu"):
                 result = {"profile": profile, "status": "fail", "backend": "UNKNOWN"}
@@ -370,6 +477,8 @@ def run(update):
                     with HTTP.open(reset, timeout=5) as response:
                         require(response.status == 200, "Command proxy failed")
                     exercise(page, url, profile, result, update)
+                except Unverified as error:
+                    result.update(status="unverified", reason=str(error))
                 except Exception as error:
                     result["error"] = str(error)
                 finally:
@@ -388,4 +497,7 @@ def run(update):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--update-goldens", action="store_true")
-    sys.exit(run(parser.parse_args().update_goldens))
+    parser.add_argument("--allow-unsafe-gpu", action="store_true",
+                        help="Opt in to Chromium's unsafe WebGPU and GPU blocklist overrides")
+    options = parser.parse_args()
+    sys.exit(run(options.update_goldens, options.allow_unsafe_gpu))

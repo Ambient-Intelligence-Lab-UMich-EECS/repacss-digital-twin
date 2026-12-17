@@ -4,6 +4,7 @@ import json
 import math
 import struct
 import sys
+import time
 from pathlib import Path
 
 import bpy
@@ -33,15 +34,20 @@ def finishes():
             shader.inputs["Emission Strength"].default_value = emission
         if alpha < 1:
             mat.surface_render_method = "BLENDED"
-        if name == "aluminium":
+        if name in ("aluminium", "anodized"):
             shader.inputs["Anisotropic"].default_value = .42
-        if name in ("concrete", "pipe", "powder"):
+        if name in ("smoke", "concrete"):
+            shader.inputs["Coat Weight"].default_value = .33 if name == "smoke" else .17
+            shader.inputs["Coat Roughness"].default_value = .09 if name == "smoke" else .32
+        if name in ("concrete", "pipe", "powder", "tile"):
             tree = mat.node_tree
+            coords = tree.nodes.new("ShaderNodeTexCoord")
             grain = tree.nodes.new("ShaderNodeTexNoise")
-            grain.inputs["Scale"].default_value = 240 if name == "concrete" else 460
+            grain.inputs["Scale"].default_value = 90 if name == "concrete" else 430
+            tree.links.new(coords.outputs["Object"], grain.inputs["Vector"])
             bump = tree.nodes.new("ShaderNodeBump")
-            bump.inputs["Strength"].default_value = .18
-            bump.inputs["Distance"].default_value = .001
+            bump.inputs["Strength"].default_value = .22
+            bump.inputs["Distance"].default_value = .001 if name == "concrete" else .00022
             tree.links.new(grain.outputs["Fac"], bump.inputs["Height"])
             tree.links.new(bump.outputs["Normal"], shader.inputs["Normal"])
         result[name] = mat
@@ -123,7 +129,8 @@ def prototype(key, shapes, record, mats):
     if record:
         activate(obj)
         bevel = obj.modifiers.new("Edge finish", "BEVEL")
-        bevel.width, bevel.segments, bevel.limit_method = .00065, 2, "ANGLE"
+        bevel.width, bevel.limit_method = .00065, "ANGLE"
+        bevel.segments = 2 if key in ("rack", "rack-door", "leaf", "portal") else 1
         bpy.ops.object.modifier_apply(modifier=bevel.name)
     extras = []
     for shape in shapes:
@@ -140,7 +147,7 @@ def prototype(key, shapes, record, mats):
 
 
 def bake(objects):
-    # Bake the floor and walls with all hall contents present as occluders.
+    # Bake the floor and each independent cutaway wall in the assembled hall.
     atlas = bpy.data.images.new("HallAO", width=2048, height=2048, alpha=False)
     atlas.colorspace_settings.name = "Non-Color"
     group = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
@@ -160,24 +167,52 @@ def bake(objects):
             tree.nodes.active = tex
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(65), island_margin=.006)
+    bpy.ops.uv.smart_project(angle_limit=math.radians(65), island_margin=.002)
     bpy.ops.object.mode_set(mode="OBJECT")
-    bpy.ops.object.bake(type="AO", margin=5, use_clear=True)
+    bpy.ops.object.bake(type="AO", margin=3, use_clear=True)
     atlas.filepath_raw = str(OUTPUT / "hall_ao.png")
     atlas.file_format = "PNG"
     atlas.save()
 
 
-def render(scene, view):
-    for x in (-3, 0, 3):
-        for y in (-3.6, 0, 3.6):
-            bpy.ops.object.light_add(type="AREA", location=(x, y, 3.46))
-            light = bpy.context.object.data
-            light.energy, light.size = 94, 1.25
-    for y in (-2, 0, 2):
-        bpy.ops.object.light_add(type="AREA", location=(0, y, 2.13))
+def floor_finish(mat):
+    # Cycles can use procedural colour and roughness. Export scalar factors
+    # first so the browser can use the tileable KTX2 grain from the optimiser.
+    tree = mat.node_tree
+    shader = tree.nodes["Principled BSDF"]
+    noise = tree.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 2.3
+    noise.inputs["Detail"].default_value = 8
+    noise.inputs["Roughness"].default_value = .71
+    tree.links.new(tree.nodes.new("ShaderNodeTexCoord").outputs["Object"], noise.inputs["Vector"])
+    color = tree.nodes.new("ShaderNodeValToRGB")
+    low, high = color.color_ramp.elements
+    low.position, low.color = .28, (.32, .30, .27, 1)
+    high.position, high.color = .72, (.63, .61, .55, 1)
+    tree.links.new(noise.outputs["Fac"], color.inputs["Fac"])
+    tree.links.new(color.outputs["Color"], shader.inputs["Base Color"])
+    remap = tree.nodes.new("ShaderNodeMapRange")
+    remap.inputs["To Min"].default_value = .17
+    remap.inputs["To Max"].default_value = .52
+    tree.links.new(noise.outputs["Fac"], remap.inputs["Value"])
+    tree.links.new(remap.outputs["Result"], shader.inputs["Roughness"])
+
+
+def render(scene, view, ceiling):
+    floor_finish(bpy.data.objects["room"].data.materials[0])
+    panel = next(s for s in ceiling if s.material == "panel")
+    for lamp in panel.expanded():
+        origin = bpy.data.objects["CEILING"].location + Vector(lamp.at)
+        bpy.ops.object.light_add(type="AREA", location=origin-Vector((0, 0, .024)))
         light = bpy.context.object.data
-        light.energy, light.size = 28, .85
+        light.energy, light.size = 56, lamp.size[0]
+        light.color = (1, .97, .91)
+    for x in (-.47, .47):
+        bpy.ops.object.light_add(type="AREA", location=(x, 0, 2.145))
+        light = bpy.context.object.data
+        light.shape = "RECTANGLE"
+        light.energy, light.size, light.size_y = 74, .1, 6.25
+        light.color = (1, .935, .785)
     bpy.ops.object.camera_add(location=view["eye"])
     scene.camera = camera = bpy.context.object
     camera.rotation_euler = (Vector(view["look"])-camera.location).to_track_quat("-Z", "Y").to_euler()
@@ -189,7 +224,10 @@ def render(scene, view):
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = str(OUTPUT / "hall_render.png")
     scene.cycles.samples = 48
+    scene.cycles.use_denoising = True
+    start = time.monotonic()
     bpy.ops.render.render(write_still=True)
+    print(f"Hall Cycles render: {time.monotonic()-start:.2f} s")
 
 
 def build():
@@ -219,11 +257,14 @@ def build():
         obj.name = item["id"]
         obj.location = item["at"]
         obj.rotation_euler.z = math.pi if item["flip"] else 0
-        for prop in ("id", "part", "layer", "parent", "u"):
+        for prop in ("id", "part", "layer", "parent", "u", "source"):
             if prop in item:
                 obj[prop] = item[prop]
         obj["layout_sha256"] = signature()
-        if key in ("floor", "walls"):
+        if key == "floor" or item["layer"] == "wall":
+            # Distinct UV islands must not alias the mirrored wall instance.
+            if obj.data.users > 1:
+                obj.data = obj.data.copy()
             static.append(obj)
     bake(static)
     output = OUTPUT / "hall.glb"
@@ -234,7 +275,7 @@ def build():
     gltf = json.loads(raw[20:20+size])
     if not any("occlusionTexture" in m for m in gltf["materials"]):
         raise ValueError("Missing Cycles AO atlas")
-    render(scene, layout["camera"])
+    render(scene, layout["camera"], shapes["ceiling"])
 
 
 if __name__ == "__main__":

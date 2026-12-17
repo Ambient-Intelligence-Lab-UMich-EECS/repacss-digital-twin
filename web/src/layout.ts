@@ -18,7 +18,7 @@ export type Sensor = {
 }
 export type Robot = {
   id: string; type: 'robot'; label: string; mount: string; deck: number
-  asset: string; stream: string; replay: string
+  asset: string; stream: string; replay: string; command?: string
   joints: 'contract/parts.json' | { node: string; axis: number[]; type: 'hinge' | 'slide'; field: string }[]
   hz?: number
 }

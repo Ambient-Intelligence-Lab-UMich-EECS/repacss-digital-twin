@@ -5,6 +5,7 @@
   "mount": "GRID-6-0",
   "asset": "gripper.opt.glb",
   "stream": "/ws/state",
+  "command": "/cmd",
   "replay": "replay.jsonl",
   "deck": 0.95,
   "source": "estimate-photo",

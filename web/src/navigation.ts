@@ -1,6 +1,23 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import { layout, mount, positions, type Plugin } from './layout.ts'
 
+const radius = .2
+const halfPanel = .023 // includes the handle
+const halfLeaf = .06
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+
+// The swept centre line of the hinged panel is a circular sector. Project
+// onto the closest radius of that sector, including both end positions.
+function clearsHinge(dx: number, dz: number, from: number, to: number) {
+  const turn = wrap(to-from)
+  const bearing = wrap(Math.atan2(-dx, -dz) - from - turn/2)
+  const outside = Math.max(0, Math.abs(bearing)-Math.abs(turn)/2)
+  const distance = Math.hypot(dx, dz)
+  const along = distance*Math.cos(outside)
+  const nearest = Math.max(0, Math.min(layout.rack.width, along))
+  return Math.hypot(distance*Math.sin(outside), along-nearest) >= radius+halfPanel
+}
+
 export async function makeWalker(plugins: Plugin[]) {
   await RAPIER.init()
   const world = new RAPIER.World({ x: 0, y: 0, z: 0 })
@@ -24,31 +41,47 @@ export async function makeWalker(plugins: Plugin[]) {
     const [x, y] = mount(plugin).at
     obstacle(x, y, .72, .52)
   }
-  const doors = layout.pod.doors.map(d => ({ id: d.id, solid: obstacle(0, d.at[1], layout.pod.aisle, .06) }))
-  const panels = new Map<string, RAPIER.Collider>()
-  const player = world.createCollider(RAPIER.ColliderDesc.capsule(.62, .2).setTranslation(0, .9, 2.6))
+  const widthLeaf = layout.pod.aisle/2
+  const doors = layout.pod.doors.map(d => ({
+    id: d.id, z: -d.at[1], travel: 0,
+    leaves: [-1, 1].map(side => obstacle(side*widthLeaf/2, d.at[1], widthLeaf, 2*halfLeaf)),
+  }))
+  const panels = new Map<string, { solid: RAPIER.Collider; angle: number }>()
+  const player = world.createCollider(RAPIER.ColliderDesc.capsule(.62, radius).setTranslation(0, .9, 2.6))
   world.step()
+  function slide(id: string, fraction: number) {
+    const door = doors.find(d => d.id === id)!
+    const travel = fraction*widthLeaf
+    if (door.travel === travel) return true
+    const p = player.translation()
+    const x = Math.abs(p.x)
+    const dx = Math.max(0, Math.min(travel, door.travel)-x, x-Math.max(travel, door.travel)-widthLeaf)
+    if (Math.hypot(dx, Math.max(0, Math.abs(p.z-door.z)-halfLeaf)) < radius) return false
+    door.travel = travel
+    door.leaves.forEach((leaf, i) => leaf.setTranslation({ x: (2*i-1)*(widthLeaf/2+travel), y: 1, z: door.z }))
+    world.step()
+    return true
+  }
   return {
     position: () => player.translation(),
     hinge(id: string, x: number, z: number, rotation: RAPIER.Rotation) {
-      let panel = panels.get(id)
-      if (!panel) {
-        panel = obstacle(x, -z, .022, layout.rack.width)
-        panels.set(id, panel)
-      }
-      panel.setTranslation({ x, y: 1, z })
-      panel.setRotation(rotation)
+      const panel = panels.get(id)
+      const angle = 2*Math.atan2(rotation.y, rotation.w)
+      const pivotX = x+layout.rack.width/2*Math.sin(angle)
+      const pivotZ = z+layout.rack.width/2*Math.cos(angle)
+      const p = player.translation()
+      const previous = panel?.angle ?? (pivotX > 0 ? Math.PI : 0)
+      if (!clearsHinge(p.x-pivotX, p.z-pivotZ, previous, angle)) return false
+      const solid = panel?.solid ?? obstacle(x, -z, halfPanel*2, layout.rack.width)
+      solid.setTranslation({ x, y: 1, z })
+      solid.setRotation(rotation)
+      panels.set(id, { solid, angle })
       world.step()
+      return true
     },
+    slide,
     doors(open: Record<string, boolean>) {
-      let changed = false
-      for (const { id, solid } of doors) {
-        if (solid.isEnabled() === !!open[id]) {
-          solid.setEnabled(!open[id])
-          changed = true
-        }
-      }
-      if (changed) world.step()
+      for (const { id } of doors) slide(id, open[id] ? 1 : 0)
     },
     move(x: number, z: number) {
       controller.computeColliderMovement(player, { x, y: 0, z }, undefined, undefined, c => c.handle !== player.handle)

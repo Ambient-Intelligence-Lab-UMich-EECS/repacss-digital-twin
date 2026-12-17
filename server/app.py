@@ -42,6 +42,15 @@ def create_app(replay: Path | None = None):
         state = api.state
         state.sim = sim
         state.facility = Facility()
+        # Keep the original stream and facility target contract unchanged.
+        # Extra grippers have independent MuJoCo state and carry their own target.
+        state.carts = {
+            p["id"]: None if replay else Gripper()
+            for p in state.facility.layout["plugins"]
+            if p.get("joints") == "contract/parts.json" and p["stream"] == f'/ws/robots/{p["id"]}'
+        }
+        state.controlled = {p["id"] for p in state.facility.layout["plugins"]
+                            if p.get("command") == f'/api/robots/{p["id"]}/cmd'}
         state.updated = asyncio.Condition()
         state.tick = -1
         state.failed = False
@@ -53,11 +62,14 @@ def create_app(replay: Path | None = None):
                 while True:
                     tick = state.tick + 1
                     frame = frames[tick % len(frames)] if frames else sim.step()
+                    carts = {key: frame if frames else dict(cart.step(), target=float(cart.data.ctrl[0]))
+                             for key, cart in state.carts.items()}
                     async with state.updated:
                         if tick % (HZ // FACILITY_HZ) == 0:
                             target = None if replay else float(sim.data.ctrl[0])
                             state.hall = state.facility.frame(tick / HZ, target)
                         state.frame = frame
+                        state.cart_frames = carts
                         state.tick = tick
                         state.updated.notify_all()
                     deadline = max(loop.time(), deadline + 1 / HZ)
@@ -106,6 +118,15 @@ def create_app(replay: Path | None = None):
         api.state.sim.set_target(cmd.target)
         return {"target": cmd.target}
 
+    @api.post("/api/robots/{robot_id}/cmd")
+    async def cart_command(robot_id: str, cmd: Command):
+        writable()
+        cart = api.state.carts.get(robot_id)
+        if cart is None or robot_id not in api.state.controlled:
+            raise HTTPException(404, "Unknown gripper")
+        cart.set_target(cmd.target)
+        return {"target": cmd.target}
+
     @api.get("/api/layout")
     async def layout():
         return api.state.facility.layout
@@ -127,7 +148,7 @@ def create_app(replay: Path | None = None):
         doors[door_id] = change.open
         return {"id": door_id, "open": change.open}
 
-    async def stream(ws, field, stride):
+    async def stream(ws, field, stride, robot_id=None):
         await ws.accept()
         state = api.state
         last = -1
@@ -140,6 +161,8 @@ def create_app(replay: Path | None = None):
                         return
                     last = state.tick // stride
                     frame = getattr(state, field)
+                    if robot_id is not None:
+                        frame = frame[robot_id]
                 await ws.send_json(frame)
         except (WebSocketDisconnect, OSError):
             return
@@ -147,6 +170,13 @@ def create_app(replay: Path | None = None):
     @api.websocket("/ws/state")
     async def robot(ws: WebSocket):
         await stream(ws, "frame", 1)
+
+    @api.websocket("/ws/robots/{robot_id}")
+    async def cart_robot(ws: WebSocket, robot_id: str):
+        if robot_id not in api.state.carts:
+            await ws.close(code=1008)
+            return
+        await stream(ws, "cart_frames", 1, robot_id)
 
     @api.websocket("/ws/facility")
     async def facility(ws: WebSocket):

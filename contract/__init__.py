@@ -59,7 +59,10 @@ def with_cad(spec, path=CAD_FILE, required=False):
     result = []
     for src, cad in zip(spec["parts"], data["parts"]):
         check_inertia(cad)
-        if required and path.resolve() == CAD_FILE.resolve() and not cad.get("stl_sha256"):
+        # Mass-only simulation can run without meshes. Every geometry importer
+        # requires a complete hash manifest, including alternate CAD sets.
+        digest = cad.get("stl_sha256")
+        if required and (not isinstance(digest, str) or len(digest) != 64):
             raise ValueError("Missing STL digest. Rebuild the CAD set.")
         if "stl_sha256" in cad:
             src = dict(src, stl_sha256=cad["stl_sha256"])
@@ -70,8 +73,14 @@ def with_cad(spec, path=CAD_FILE, required=False):
 def read_stl(path, expected_sha256=None):
     """Read the binary, part-local metre STL that build_gripper writes."""
     points, faces, indices = [], [], {}
+    if expected_sha256 is None:
+        manifest = path.with_name("parts_cad.json")
+        if not manifest.exists():
+            raise ValueError(f"Missing STL digest for {path.name}")
+        parts = with_cad(load(), manifest, required=True)
+        expected_sha256 = next((p["stl_sha256"] for p in parts if p["id"] == path.stem), None)
     data = path.read_bytes()
-    if expected_sha256 is not None and hashlib.sha256(data).hexdigest() != expected_sha256:
+    if not expected_sha256 or hashlib.sha256(data).hexdigest() != expected_sha256:
         raise ValueError(f"STL digest mismatch for {path.name}")
     with io.BytesIO(data) as f:
         f.seek(80)

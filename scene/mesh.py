@@ -7,7 +7,43 @@ from scene import load_layout, signature
 from scene.geometry import FINISH, assembly
 
 
+def tube_surface(shape):
+    # Transport a normal along the centreline. Each ring shares its vertices
+    # with the next span so bends stay closed in both USD and Blender.
+    def unit(v):
+        length = math.hypot(*v)
+        return tuple(x/length for x in v)
+
+    def cross(a, b):
+        return tuple(a[i-2]*b[i-1] - a[i-1]*b[i-2] for i in range(3))
+
+    path = shape.path
+    n = 12
+    radius = shape.size[0]/2
+    directions = [unit(tuple(y-x for x, y in zip(a, b))) for a, b in zip(path, path[1:])]
+    normal = min(((1, 0, 0), (0, 1, 0), (0, 0, 1)), key=lambda v: abs(sum(x*y for x, y in zip(v, directions[0]))))
+    vertices, faces = [], []
+    for i, center in enumerate(path):
+        before, after = directions[max(0, i-1)], directions[min(i, len(directions)-1)]
+        tangent = unit(tuple(a+b for a, b in zip(before, after)))
+        binormal = unit(cross(tangent, normal))
+        normal = cross(binormal, tangent)
+        for j in range(n):
+            angle = j*math.tau/n
+            vertices.append(tuple(c + radius*(a*math.cos(angle)+b*math.sin(angle))
+                                  for c, a, b in zip(center, normal, binormal)))
+            if i:
+                a, b = (i-1)*n+j, (i-1)*n+(j+1)%n
+                faces.extend([(a, b, b+n), (a, b+n, a+n)])
+    end = len(vertices)-n
+    for j in range(1, n-1):
+        faces.extend([(0, j+1, j), (end, end+j, end+j+1)])
+    return vertices, faces
+
+
 def surface(shape):
+    if shape.form == "tube":
+        return tube_surface(shape)
     x, y, z = shape.at
     w, d, h = (v/2 for v in shape.size)
     if shape.form == "box":

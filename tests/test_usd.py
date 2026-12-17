@@ -65,6 +65,10 @@ def test_native_roundtrip(tmp_path):
             for i in range(count):
                 z = i / 1000
                 f.write(struct.pack("<12fH", 0, 0, 1, 0, 0, z, 0.01, 0, z, 0, 0.01, z, 0))
+    # The exporter requires a digest per STL; add them as the CAD stage does.
+    import hashlib
+    for part in data["parts"]:
+        part["stl_sha256"] = hashlib.sha256((tmp_path / (part["id"] + ".stl")).read_bytes()).hexdigest()
     (tmp_path / "parts_cad.json").write_text(json.dumps(data))
     output = tmp_path / "fixture.usda"
     export(tmp_path, output)

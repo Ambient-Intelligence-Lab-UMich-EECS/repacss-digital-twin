@@ -44,6 +44,8 @@ The [subject notes](SUBJECT.md) give the sources. The [layout](scene/layout.json
 stores the source of each number. Published counts give 110 CPU, 8 GPU,
 9 storage and 3 login nodes. Each uses 2U. Together they use 260U.
 The [schema](scene/schema.md) describes the unit system and plug-in format.
+See the [architecture guide](docs/ARCHITECTURE.md) for the stage contracts
+and the steps to add a sensor or a second robot.
 
 The assumed hangar is 10 × 12 × 3.6 m. Each row has nine NetShelter SX
 42U racks. An InRow RC cooler follows racks 2, 5 and 8. This puts cooling
@@ -57,9 +59,9 @@ rack loads are unknown. The reference photos stay outside the distribution.
 ## Build the assets
 
 `make hall-app` checks the saved assets and replays. It builds `web/dist/`.
-`make app` does the same work. The supplied hall is a parametric preview.
-It has the shared placement, PBR finishes, status lights and perforated doors.
-The production path adds the CAD meshes, bevels and Cycles occlusion bake.
+`make app` does the same work. The supplied hall uses FreeCAD meshes,
+Blender bevels, PBR finishes and a Cycles occlusion bake. Orbit hides
+the ceiling and the walls between you and the hall. Walk shows the full room.
 The saved gripper uses FreeCAD and Blender with a baked AO texture.
 
 Use `make hall-artifacts` for the production path. It builds the gripper
@@ -101,11 +103,14 @@ The gripper crank range is 0 to 1.6 rad. Its nominal opening goes from
 | `WS /ws/facility` | 5 Hz. Rack temperatures in °C, kW, load fraction, door states, water temperatures, site solar and wind inputs and shared crank target |
 | `WS /ws/state` | 50 Hz. MuJoCo time, joints, contacts and source |
 | `POST /cmd` | Set the shared target in radians with `{"target":0.8}`. |
+| `WS /ws/robots/{id}` and `POST /api/robots/{id}/cmd` | Read and control an additional gripper with its own target. |
 | `GET /health` | Read the robot source and rate. A failed clock returns HTTP 503. |
 | `window.__twin` | Read `backend`, `ready`, `fps`, `view`, `selected`, `player`, `lastFacility`, `lastState`, `opening` and `browserContacts`. |
 
 The client uses the local recording after a disconnect or five seconds
 without a valid frame. Door changes during static playback stay local.
+After a socket closes, the client retries after 0.5 s. The delay doubles
+up to 8 s. A valid live frame restores the shared door states.
 Start the API with `--replay artifacts/replay.jsonl` for a read-only
 robot stream. The API rejects commands in this mode.
 
@@ -125,16 +130,20 @@ make acceptance
 
 The runner checks both backends, the 5 m walk, rack picking, overlay
 pixels, socket frames, shared commands, static motion, the 0.5 mm opening
-tolerance and local contacts. The hall limit is 15 MB. The gripper limit
-is 5 MB. A fixed cart view uses seed 37. Each golden needs an adjacent
+tolerance and local contacts. Each GLB must be smaller than 5,000,000 bytes.
+A fixed cart view uses seed 37. Each golden needs an adjacent
 `.sha256.json` file for both GLBs. A stale reference fails the check.
 The minimum SSIM is 0.98. The maximum mean absolute pixel error is 2.5.
 
-The fixed aisle camera uses `?camera=IMG_7624&mode=replay`. The report gives
-the SSIM of Canny edge maps. If the local photo is absent, the runner
-records a skip reason. It does not copy the photo. Read the results in
-`build/acceptance/report.json`. A WebGPU fallback is unverified and returns
-exit code 2. A failed check returns exit code 1.
+The fixed aisle camera uses `?camera=IMG_7624&mode=replay`. OpenCV checks
+long line segments at 800 × 600. The provisional minimum structural edge F1
+is 0.33. Each north door corner must be within 12 pixels of its reference.
+The runner keeps Canny SSIM as a diagnostic. It never copies the photo.
+A missing photo or a WebGPU fallback gives `unverified` and exit code 2.
+A failed check returns exit code 1. Read `build/acceptance/report.json`
+for the backend at each navigation and the Chromium flags. Metal applies
+only on macOS. Use `--allow-unsafe-gpu` only for an explicit diagnostic
+run with the GPU blocklist and unsafe WebGPU overrides.
 
 ## Deploy
 

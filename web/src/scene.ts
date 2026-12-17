@@ -5,11 +5,11 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
-import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
 import { layout, racks, fraction, type Facility, type Metric, type View } from './layout'
-import { addRobot, plugins, robots, sensors, strip } from './plugins'
+import { addRobot, cartControls, plugins, robots, sensors, strip } from './plugins'
 import { makeWalker } from './navigation'
-import { commands, facilityChannel, params, subscribe, type Link, type State } from './stream'
+import { doorCorners, rackPicker } from './picking'
+import { doorState, facilityChannel, params, subscribe, type Link, type State } from './stream'
 
 declare const __LAYOUT_SHA__: string
 export type Twin = {
@@ -36,6 +36,7 @@ export type Twin = {
   locked: boolean
   textures: { hall: boolean; robot: boolean }
   focus: string
+  doorCorners?: number[][]
 }
 declare global {
   interface Window { __twin: Twin }
@@ -61,7 +62,7 @@ function lighting(scene: T.Scene, renderer: T.WebGPURenderer) {
   scene.environmentIntensity = .62
   pmrem.dispose()
   env.dispose()
-  const key = new T.DirectionalLight(0xfff8e8, 1.9)
+  const key = new T.DirectionalLight(0xfff8e8, 1.25)
   key.position.set(3, 8, 4)
   key.castShadow = true
   Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .2, far: 24 })
@@ -69,10 +70,10 @@ function lighting(scene: T.Scene, renderer: T.WebGPURenderer) {
   key.shadow.mapSize.set(2048, 2048)
   key.shadow.normalBias = .003
   key.shadow.bias = -.00015
-  scene.add(key, new T.HemisphereLight(0xeef6ff, 0xc4bba6, 1.05))
-  for (const z of [-2, 0, 2]) {
-    const led = new T.PointLight(0xf7faff, 3.2, 3.4, 1.65)
-    led.position.set(0, 2.06, z)
+  scene.add(key, new T.HemisphereLight(0xfffbf1, 0xd8cfc1, 1.4))
+  for (const z of [-2.4, -.8, .8, 2.4]) {
+    const led = new T.PointLight(0xfff5e2, 3.8, 4.4, 1.65)
+    led.position.set(0, 2.12, z)
     scene.add(led)
   }
   return reflection
@@ -81,7 +82,6 @@ function lighting(scene: T.Scene, renderer: T.WebGPURenderer) {
 function overlays(scene: T.Scene) {
   const { width, depth, height } = layout.rack
   const geometry = new T.BoxGeometry(depth+.01, height+.012, width-.006)
-  geometry.boundsTree = new MeshBVH(geometry)
   const outline = new T.LineSegments(new T.EdgesGeometry(geometry), new T.LineBasicMaterial({ color: 0x56ffda }))
   outline.scale.setScalar(1.006)
   scene.add(outline)
@@ -97,19 +97,11 @@ function overlays(scene: T.Scene) {
     box.position.copy(point(rack.at))
     box.position.y = height/2
     box.userData.id = rack.id
-    box.raycast = acceleratedRaycast
     box.updateMatrixWorld()
     scene.add(box)
     return { box, level }
   })
-  const ray = new T.Raycaster()
-  ray.firstHitOnly = true
-  const targets = surfaces.map(s => s.box)
   return {
-    pick(camera: T.Camera, cursor: T.Vector2): string {
-      ray.setFromCamera(cursor, camera)
-      return ray.intersectObjects(targets, false)[0]?.object.userData.id || ''
-    },
     apply(info: Twin) {
       const values: Record<string, number> = {}
       for (const { box, level } of surfaces) {
@@ -159,10 +151,12 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   info.asset = hall.userData.source
   scene.add(hall)
   const layers: T.Object3D[] = []
+  const walls: T.Object3D[] = []
   const doors: { node: T.Object3D; origin: T.Vector3; rotation: T.Quaternion; progress: number }[] = []
   hall.traverse(obj => {
     const { layer } = obj.userData
     if (layer === 'shell' || layer === 'overhead') layers.push(obj)
+    if (layer === 'wall') walls.push(obj)
     if (layer === 'sliding' || layer === 'hinged') {
       doors.push({ node: obj, origin: obj.position.clone(), rotation: obj.quaternion.clone(), progress: 0 })
     }
@@ -170,24 +164,31 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     const mat = obj.material as T.MeshStandardMaterial
     if (mat.name.startsWith('concrete')) info.textures.hall = !!mat.map && !!mat.normalMap
     if (mat.name === 'smoke') mat.depthWrite = false
-    obj.castShadow = !['tile', 'white', 'smoke', 'panel', 'mesh'].includes(mat.name) &&
-      !mat.name.startsWith('white') && obj.parent?.userData.layer !== 'shell'
+    obj.castShadow = !['tile', 'white', 'smoke', 'panel', 'strip', 'mesh'].includes(mat.name) &&
+      !mat.name.startsWith('white') && !['shell', 'wall', 'overhead'].includes(obj.parent?.userData.layer ?? layer)
     obj.receiveShadow = true
   })
   if (!info.textures.hall) throw Error('KTX2 floor textures did not load')
   const heat = overlays(scene)
   const strips = sensors.map(sensor => strip(scene, sensor))
   const carts = await Promise.all(robots.map(r => addRobot(scene, loader, r, info.seed, problem)))
-  const hand = carts.find(c => c.hand)
-  info.textures.robot = !!hand?.hand?.ao
-  const queue = commands(() => info.robotLink === 'Live' && info.link === 'Live', problem)
-  const overrides: Record<string, boolean> = {}
+  const defaultCart = carts.find(c => c.robot.command === '/cmd' && c.hand) ?? carts.find(c => c.hand)
+  const controls = cartControls(carts, () => info.focus)
+  const pickRack = rackPicker(scene)
+  const doorsState = doorState()
+  const { isOpen } = doorsState
   const stop = subscribe(facilityChannel, state => {
     info.lastFacility = state
-    if (!queue.busy()) info.target = state.target
+    doorsState.receive(state)
+    for (const cart of carts) cart.facility(state, info.link === 'Live')
     for (const refresh of strips) refresh(state)
     heat.apply(info)
-  }, value => { info.link = value }, problem)
+  }, value => {
+    info.link = value
+    if (value !== 'Live' && info.lastFacility) {
+      for (const cart of carts) cart.facility(info.lastFacility, false)
+    }
+  }, problem)
 
   function resize() {
     const w = Math.max(1, canvas.clientWidth)
@@ -198,6 +199,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     plan.updateProjectionMatrix()
     perspective.aspect = aspect
     perspective.updateProjectionMatrix()
+    info.doorCorners = undefined
     renderer.setSize(w, h, false)
   }
   resize()
@@ -210,11 +212,18 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   const down = new T.Vector2()
   const camera = () => info.view === 'plan' ? plan : perspective
   const publish = () => update({ ...info })
-  function view(value: View, focus = hand?.robot.id || '') {
+  function syncFocus() {
+    const cart = controls.selected()
+    Object.assign(info, controls.telemetry())
+    info.textures.robot = !!cart?.hand?.ao
+    info.ready = !!info.lastFacility && (!cart?.hand || !!info.lastState)
+  }
+  function view(value: View, focus = defaultCart?.robot.id || '') {
     keys.clear()
     if (document.pointerLockElement === canvas) document.exitPointerLock()
     info.view = value
     info.focus = focus
+    syncFocus()
     info.hovered = ''
     orbit.enabled = value === 'orbit'
     for (const object of layers) {
@@ -226,7 +235,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
       perspective.position.set(6.4, 5.7, 7.6)
       orbit.update()
     } else if (value === 'robot') {
-      const cart = carts.find(c => c.robot.id === focus)!
+      const cart = controls.selected()!
       const base = cart.deck.getWorldPosition(new T.Vector3())
       perspective.position.copy(base).add(new T.Vector3(.165, .259, .33))
       perspective.lookAt(base.add(new T.Vector3(0, .044, 0)))
@@ -235,7 +244,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     heat.apply(info)
     publish()
   }
-  view(photo ? 'walk' : params.get('view') === 'robot' && hand ? 'robot' : 'orbit')
+  view(photo ? 'walk' : params.get('view') === 'robot' && defaultCart ? 'robot' : 'orbit')
   function select(id: string) {
     info.selected = id
     heat.apply(info)
@@ -245,7 +254,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     const rect = canvas.getBoundingClientRect()
     if (document.pointerLockElement === canvas) cursor.set(0, 0)
     else cursor.set((event.clientX-rect.left)/rect.width*2-1, 1-(event.clientY-rect.top)/rect.height*2)
-    return heat.pick(camera(), cursor)
+    return pickRack(camera(), cursor)
   }
   function move(event: PointerEvent) {
     if (info.view === 'robot') return
@@ -285,6 +294,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     if (photo) {
       perspective.position.copy(point(layout.camera.eye))
       perspective.lookAt(point(layout.camera.look))
+      info.doorCorners ??= doorCorners(perspective, doors.filter(d => d.node.userData.parent === 'D-N').map(d => d.node))
       return
     }
     const fwd = Number(keys.has('KeyW')) - Number(keys.has('KeyS'))
@@ -296,31 +306,28 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     perspective.rotation.set(pitch, yaw, 0, 'YXZ')
     info.player = { x: p.x, y: -p.z, heading: -yaw }
   }
-  function isOpen(id: string) {
-    const f = info.lastFacility
-    return overrides[id] ?? f?.doors[id] ?? f?.racks[id]?.doorOpen ?? false
-  }
   const centre = new T.Vector3()
+  const proposed = new T.Quaternion()
+  const vertical = new T.Vector3(0, 1, 0)
   function animateDoors(dt: number) {
-    const clear: Record<string, boolean> = {}
     for (const door of doors) {
       const { node, origin, rotation } = door
       const { parent, layer } = node.userData
       const open = isOpen(parent)
-      const previous = door.progress
-      door.progress = T.MathUtils.clamp(door.progress+(open ? 1 : -1)*dt*1.9, 0, 1)
-      const k = T.MathUtils.smoothstep(door.progress, 0, 1)
+      const next = T.MathUtils.clamp(door.progress+(open ? 1 : -1)*dt*1.9, 0, 1)
+      if (door.progress === next) continue
+      const k = T.MathUtils.smoothstep(next, 0, 1)
       if (layer === 'sliding') {
+        if (!walker.slide(parent, k)) continue
         node.position.x = origin.x*(1+2*k)
-        clear[parent] = k > .96
-      } else if (previous !== door.progress) {
-        node.quaternion.copy(rotation)
-        node.rotateY(-k*1.23)
-        centre.set(0, 0, -layout.rack.width/2).applyQuaternion(node.quaternion).add(origin)
-        walker.hinge(parent, centre.x, centre.z, node.quaternion)
+      } else {
+        proposed.setFromAxisAngle(vertical, -k*1.23).premultiply(rotation)
+        centre.set(0, 0, -layout.rack.width/2).applyQuaternion(proposed).add(origin)
+        if (!walker.hinge(parent, centre.x, centre.z, proposed)) continue
+        node.quaternion.copy(proposed)
       }
+      door.progress = next
     }
-    walker.doors(clear)
   }
   let last = performance.now()
   let sample = last
@@ -333,19 +340,14 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     animateDoors(dt)
     if (info.view === 'orbit') orbit.update()
     if (info.view === 'walk') walk(dt)
-    for (const cart of carts) {
-      const state = cart.update(dt)
-      if (cart === hand) {
-        info.lastState = state.state
-        info.opening = state.opening
-        info.robotLink = cart.link()
-        info.browserContacts = state.contacts
-        info.colliderX = cart.local!.positions()
-        info.blockHeight = cart.local!.height()
-      }
+    for (const wall of walls) {
+      const { x, z } = wall.position
+      wall.visible = info.view !== 'plan' && (info.view !== 'orbit' ||
+        (perspective.position.x-x)*x + (perspective.position.z-z)*z < 0)
     }
+    for (const cart of carts) cart.update(dt)
+    syncFocus()
     renderer.render(scene, camera())
-    info.ready = !!info.lastFacility && (!hand || !!info.lastState)
     count++
     if (now-sample >= 500) {
       info.fps = Math.round(count*1000/(now-sample))
@@ -360,15 +362,15 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     view, select, isOpen,
     overlay(value: Metric | null) { info.metric = value; heat.apply(info); publish() },
     command(value: number) {
-      info.target = value
+      void controls.command(value)
+      syncFocus()
       publish()
-      void queue.command(value)
     },
-    drop: () => hand?.local?.drop(),
+    drop: controls.drop,
     async toggle(id: string) {
       const open = !isOpen(id)
       if (info.link !== 'Live' || info.lastFacility?.target === null) {
-        overrides[id] = open
+        doorsState.local(id, open)
         publish()
         return
       }

@@ -40,7 +40,9 @@ interval within U1 to U42. Leave unused U empty. Do not overlap intervals.
 The placement of a 2U node is an estimate. Its height is published.
 
 The GLB has one node per movable door. For each batch, use the entry
-in `extras.ids` at the GPU instance index. In USD, use the `id` custom
+in `extras.ids` at the GPU instance index. Read the rack ID and the first
+occupied U at the same index in `extras.parents` and `extras.units`
+for equipment batches. In USD, use the `id` custom
 data to recover the original ID from an escaped prim name. For each
 node, `parent` identifies the rack, `u` gives its location, and
 `heightU` gives its height. The layout SHA-256 binds the exports to the file.
@@ -63,8 +65,13 @@ manifest. The mounted objects are live viewer content.
 | `sensor` | Set `metric` to `inletC`, `outletC`, `powerKW` or `utilisation`. Set `racks` to a list of rack IDs. Set `pitch` to the spacing in metres. Each diode uses one rack. | [Temperature strip](plugins/inlet.json) |
 | `robot` | Set `deck` to the cart height. Set `asset` and `replay` to file names in `artifacts/`. Set `stream` to a same-site WebSocket path. Use a floor mount. | [Gripper cart](plugins/gripper.json) |
 
-For the gripper, set `joints` to `contract/parts.json`. This enables the
-gripper controls and Rapier drop test. The joint data comes from MuJoCo.
+For the gripper, set `joints` to `contract/parts.json`. Use `command` for
+the same-site POST path. Omit it for read-only motion. Each controlled
+gripper needs its own stream and command path. Keep `/ws/state` and `/cmd`
+together for the supplied cart. For an additional gripper, set `stream`
+to `/ws/robots/{id}` and `command` to `/api/robots/{id}/cmd`. Substitute
+the plug-in ID in both paths. See the [second cart example](../docs/ARCHITECTURE.md#add-a-gripper-cart).
+Each cart uses MuJoCo joint data and a separate Rapier drop test.
 For another robot, use a list of bindings in `joints`. Each binding gives
 a GLB `node`, a unit `axis` in the Z-up frame, a `type` of `hinge` or
 `slide`, and a `field` in the incoming `joints` object. Keep the GLB pivot

@@ -119,7 +119,7 @@ function Alerts({ info, controls }: { info: Twin; controls?: Controls | null }) 
 
 function RobotPanel({ info, controls }: { info: Twin; controls?: Controls | null }) {
   const robot = robots.find(r => info.focus === r.id)
-  const live = info.robotLink === 'Live' && info.link === 'Live' && info.target !== null
+  const live = info.robotLink === 'Live' && info.target !== null
   const angle = info.lastState?.joints.crank ?? 0
   const target = live ? info.target! : angle
   return <>
@@ -237,10 +237,10 @@ function App() {
               onClick={() => controls?.overlay(k)}>{metrics[k].label}</button>)}
           </div>
           {info.metric ? <div className="legend">
-            {metrics[info.metric].min}
+            <span data-limit="min">{metrics[info.metric].min}</span>
             <span>{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ backgroundColor:
               `color-mix(in srgb-linear, #34669c, #ff9f49 ${i*100/11}%)` }} />)}</span>
-            {metrics[info.metric].max} {metrics[info.metric].unit}</div> : <span className="micro">{info.asset}</span>}
+            <span data-limit="max">{metrics[info.metric].max} {metrics[info.metric].unit}</span></div> : <span className="micro">{info.asset}</span>}
         </div>
         <div className="plugins">
           <span className="micro">Plug-ins</span>

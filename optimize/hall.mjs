@@ -17,6 +17,7 @@ const sharp = require('sharp')
 const layout = readFileSync(resolve(root, 'scene/layout.json'))
 const signature = createHash('sha256').update(layout).digest('hex')
 const file = 'hall.opt.glb'
+const budget = 5_000_000
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({
   'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder,
 })
@@ -79,8 +80,11 @@ async function concrete(doc) {
     const noise = () => (seed = seed * 16807 % 2147483647) / 2147483647
     const data = Buffer.alloc(256*256*3)
     for (let i = 0; i < data.length; i += 3) {
-      const v = 215 + noise()*40
-      data.set(normal ? [122+noise()*12, 122+noise()*12, 255] : [v, v, v], i)
+      const x = i/3 % 256 * Math.PI/128
+      const y = Math.floor(i/768) * Math.PI/128
+      const v = 220 + noise()*20 + 4*Math.sin(2*x+Math.sin(y))*Math.cos(3*y-x)
+        + 3*Math.sin(7*x-8*y)*Math.sin(11*y+2*x)
+      data.set(normal ? [125+noise()*6, 125+noise()*6, 255] : [v, v, v], i)
     }
     const png = await sharp(data, { raw: { width: 256, height: 256, channels: 3 } }).png().toBuffer()
     const image = doc.createTexture(normal ? 'Concrete normal' : 'Concrete aggregate')
@@ -98,7 +102,7 @@ function batch(doc) {
     if (!node.getMesh()) continue
     const { layer, layout_sha256, part } = node.getExtras()
     if (layout_sha256 !== signature || !part) throw Error('Stale Blender scene')
-    if (layer === 'hinged' || layer === 'sliding') continue
+    if (['hinged', 'sliding', 'wall'].includes(layer)) continue
     if (!groups.has(node.getMesh())) groups.set(node.getMesh(), [])
     groups.get(node.getMesh()).push(node)
   }
@@ -112,27 +116,74 @@ function batch(doc) {
     ]) {
       instances.setAttribute(key, attribute(doc, type, Float32Array.from(nodes.flatMap(n => n[getter]()))))
     }
-    const ids = nodes.map(n => n.getExtras().id)
+    const metadata = nodes.map(n => n.getExtras())
+    const ids = metadata.map(m => m.id)
+    const extras = { ids, layer, part }
+    if (metadata.some(m => m.parent)) extras.parents = metadata.map(m => m.parent)
+    if (metadata.some(m => m.u)) extras.units = metadata.map(m => m.u)
     doc.getRoot().getDefaultScene().addChild(doc.createNode('Batch-' + part).setMesh(mesh)
-      .setExtras({ ids, layer, part }).setExtension('EXT_mesh_gpu_instancing', instances))
+      .setExtras(extras).setExtension('EXT_mesh_gpu_instancing', instances))
     for (const node of nodes) node.dispose()
   }
 }
 
-function inspect(doc) {
+// Check the decoded instance attributes independently of the Python assembly.
+// A batch node has no transform of its own. Quaternion signs are equivalent.
+function verifyElevations(nodes, plan) {
+  const expected = new Map()
+  for (const row of plan.rows) {
+    const sign = row.facing === '+X' ? 1 : -1
+    const rotation = sign > 0 ? [0, 0, 0, 1] : [0, 1, 0, 0]
+    for (const p of row.positions) {
+      expected.set(p.id, { translation: up(p.at), rotation, part: p.kind })
+      const [x, y, z] = p.at
+      for (const item of p.elevation || []) {
+        const at = [x + sign*(plan.rack.depth/2 - .048), y, z + .065 + (item.u-1)*.04445]
+        expected.set(item.id, { translation: up(at), rotation, part: item.kind, parent: p.id, u: item.u })
+      }
+    }
+  }
+  const near = (v, w) => v.length === w.length && v.every((x, i) => Math.abs(x-w[i]) < 1e-5)
+  for (const node of nodes) {
+    const meta = node.getExtras()
+    const batch = node.getExtension('EXT_mesh_gpu_instancing')
+    if (batch) {
+      if (!Array.isArray(meta.ids) || ['TRANSLATION', 'ROTATION', 'SCALE'].some(
+        name => batch.getAttribute(name)?.getCount() !== meta.ids.length)) throw Error('Instance count mismatch')
+      if (!near(node.getWorldMatrix(), [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1])) throw Error('Moved batch')
+    }
+    for (const [i, id] of (batch ? meta.ids : [meta.id]).entries()) {
+      const item = expected.get(id)
+      if (!item) continue
+      const at = batch ? batch.getAttribute('TRANSLATION').getElement(i, []) : node.getWorldTranslation()
+      const q = batch ? batch.getAttribute('ROTATION').getElement(i, []) : node.getWorldRotation()
+      const scale = batch ? batch.getAttribute('SCALE').getElement(i, []) : node.getWorldScale()
+      const parent = batch ? meta.parents?.[i] : meta.parent
+      const u = batch ? meta.units?.[i] : meta.u
+      if (!node.getMesh() || meta.part !== item.part || parent !== item.parent || u !== item.u ||
+          !near(at, item.translation) || !near(scale, [1, 1, 1]) ||
+          !(near(q, item.rotation) || near(q, item.rotation.map(v => -v)))) {
+        throw Error('Invalid rack or elevation transform for ' + id)
+      }
+      expected.delete(id)
+    }
+  }
+  if (expected.size) throw Error('Missing placement ' + expected.keys().next().value)
+}
+
+export function inspect(doc) {
   const nodes = doc.getRoot().listNodes()
   const scene = doc.getRoot().getDefaultScene().getExtras()
   const ids = nodes.flatMap(n => n.getExtras().ids || [n.getExtras().id])
   const groups = nodes.filter(n => n.getExtension('EXT_mesh_gpu_instancing'))
-  const positions = JSON.parse(layout).rows.flatMap(r => r.positions)
-  const expected = positions.flatMap(p => [p.id, ...(p.elevation || []).map(n => n.id)])
-  if (scene.layout_sha256 !== signature || !groups.length || expected.some(id => !ids.includes(id))
+  if (scene.layout_sha256 !== signature || !groups.length || ids.some(id => !id)
       || ids.length !== new Set(ids).size) throw Error('Invalid layout or instance IDs')
-  for (const group of groups) {
-    if (group.getExtension('EXT_mesh_gpu_instancing').getAttribute('TRANSLATION').getCount()
-        !== group.getExtras().ids.length) throw Error('Instance count mismatch')
-  }
+  verifyElevations(nodes, JSON.parse(layout))
   return { ...scene, batches: groups.length, placements: ids.length, textures: verifyTextures(doc) }
+}
+
+function checkSize(bytes) {
+  if (!bytes || bytes >= budget) throw Error('Hall must be below 5 MB')
 }
 
 async function build(usePreview) {
@@ -149,9 +200,9 @@ async function build(usePreview) {
   doc.createExtension(EXTMeshoptCompression).setRequired(true)
   await textures(doc)
   const encoded = await io.writeBinary(doc)
+  checkSize(encoded.length)
   const report = { ...inspect(await io.readBinary(encoded)), meshopt: true, bytes_before: raw.length,
-    bytes_after: encoded.length, budget: 15_000_000 }
-  if (encoded.length > report.budget) throw Error('Hall exceeds the 15 MB budget')
+    bytes_after: encoded.length, budget }
   for (const folder of ['artifacts', 'web/public/assets']) {
     mkdirSync(resolve(root, folder), { recursive: true })
     writeFileSync(resolve(root, folder, file), encoded)
@@ -161,5 +212,10 @@ async function build(usePreview) {
   console.log(report)
 }
 
-if (process.argv[2] === '--inspect') console.log(JSON.stringify(inspect(await io.read(process.argv[3]))))
-else await build(process.argv[2] === '--preview')
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === '--inspect') {
+    const data = readFileSync(process.argv[3])
+    checkSize(data.length)
+    console.log(JSON.stringify(inspect(await io.readBinary(data))))
+  } else await build(process.argv[2] === '--preview')
+}
