@@ -35,3 +35,20 @@ Sources: REPACSS user guide, architecture page <https://nsfcac.github.io/repacss
 - **Accurate:** rack elevations hold the real node counts above (CPU 1U/2U, GPU 2U, storage, switches, patch panels, UPS at the bottom), in a plausible rack plan. Every number that is an estimate has a `source: "estimate-photo"` field, every published number has `source: <url>`; the UI shows which is which.
 - **Realistic:** PBR materials matched to the photos (powder-coated black steel with hex perforation, smoked glass, brushed aluminium frames, sealed concrete, drop-ceiling tiles, LED panels, insulated black pipe), baked lighting (Cycles lightmap/AO) plus real-time reflections, server front panels with emissive status LEDs, cable trays with cables. Target: a screenshot from the same position as a reference photo looks like the photo (acceptance compares edges/layout with OpenCV, not pixel colour).
 - **Professional, designed UI:** a real visual system (not default controls): dark operations-console style, one typeface pair, consistent spacing scale, a rack inspector panel (elevation diagram U by U, node list, live temp/power sparklines), a floor-plan minimap with the user position, metric overlay legend (inlet temp, power, utilisation), alerts list, walk/orbit/plan view switch, keyboard help. Use the frontend-design approach; no emoji, no generic gradients.
+
+## Research round 1 (Codex web search + owner checks, 2026-12-17)
+
+Checked by the owner: official facility page <https://www.repacss.org/resources/> states "All nodes are housed in 2U rack-mounted chassis with redundant power supplies". Delivery photos (`refs/repacss/delivery_sheet.jpg`, gallery <https://www.repacss.org/gallery/equipment-delivery/>) show **Schneider Electric** cartons, racks that arrive pre-populated and cabled, an in-row cooler with its coil open (IMG_7493/7494), and a grey Schneider-style power cabinet (IMG_7507/7508). The building is a metal hangar (GLEAMM, Reese).
+
+| Item | Value for the model | Status | Source |
+|---|---|---|---|
+| Nodes | 110 CPU + 8 GPU + 9 storage + 3 login = 130, all 2U | confirmed | repacss.org/resources, guide architecture page |
+| Server rack space | 260U before switches/UPS | inferred (130 × 2U) | same |
+| Rack | APC NetShelter SX 42U, 1991 × 600 × 1200 mm (AR3300) | inferred: Schneider cartons + photo look; model not confirmed | <https://shop.se.com/pro/us/en/product/apc-netshelter-sx-server-rack-enclosure-42u-black-1991h-x-600w-x-1200d-mm/> |
+| In-row cooler | APC InRow RC chilled water ACRC301S, 1991 × 300 × 1095 mm | inferred: Schneider + photos; model not confirmed | <https://www.mouser.com/datasheet/3/187/6/ACRC301S_document.pdf> |
+| Containment | Schneider EcoAisle, 1200 mm aisle | inferred | <https://download.se.com/files?p_Doc_Ref=990-5222_EN> |
+| CPU server look | 2U AMD EPYC 9754 chassis (vendor not confirmed; Dell switches suggest Dell PowerEdge R7625-class) | inferred | — |
+| GPU server look | 2U, 4 × double-width GPU (Dell R760xa class) | inferred | Dell R760xa spec |
+| Site power | GLEAMM: 150 kW PV, 900 kW wind interconnect, 500 kW diesel, 48 kW battery | confirmed for the site, not REPACSS load | <https://www.depts.ttu.edu/research/energy-institute/grid-integration-resilience.php> |
+| Rack count, room size, kW per rack, floor plan | unknown | not found | — |
+| Lead for real power data | PEARC 2026 "Power-Centric Observability for HPC Systems ... on REPACSS" | full text not opened | <https://dblp.uni-trier.de/rec/conf/xsede/ZhaoLNSC26.html> |
