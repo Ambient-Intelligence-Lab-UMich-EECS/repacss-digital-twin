@@ -1,0 +1,4 @@
+refs/
+build/
+.venv/
+node_modules/
