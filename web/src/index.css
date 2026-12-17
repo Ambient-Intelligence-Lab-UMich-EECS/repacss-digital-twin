@@ -1,0 +1,14 @@
+:root {
+  font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  color: #162e39;
+  background: #e3eaed;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box; }
+body, h1, h2, p, dl, dd { margin: 0; }
+button, input { font: inherit; }
+button:enabled, input:enabled { cursor: pointer; }
+:focus-visible { outline: 3px solid #e78536; outline-offset: 4px; }

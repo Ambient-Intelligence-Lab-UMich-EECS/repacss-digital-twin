@@ -1,0 +1,243 @@
+{
+  "version": 1,
+  "frame": {
+    "up": "Z",
+    "handedness": "right",
+    "length": "m",
+    "mass": "kg",
+    "angle": "rad",
+    "time": "s"
+  },
+  "coupling": {
+    "radius": 0.024,
+    "polycoef": [0, 0, 0.012150400862113718, -0.0003887192930631031, -0.0007342595592336609]
+  },
+  "solver": {
+    "timestep": 0.002,
+    "solref": [0.004, 1],
+    "solimp": [0.999, 0.999, 0.001],
+    "iterations": 50,
+    "stream_hz": 50
+  },
+  "materials": {
+    "graphite": [0.055, 0.08, 0.115, 0.65, 0.34],
+    "aluminium": [0.61, 0.7, 0.8, 0.68, 0.28],
+    "steel": [0.35, 0.43, 0.51, 0.8, 0.25],
+    "amber": [1.0, 0.31, 0.035, 0.55, 0.25],
+    "blue": [0.025, 0.31, 0.62, 0.5, 0.3],
+    "rubber": [0.016, 0.023, 0.03, 0.03, 0.84]
+  },
+  "parts": [
+    {
+      "id": "base",
+      "display": "Guide plate",
+      "glb": "base",
+      "mjcf": "base",
+      "usd": "/Gripper/base",
+      "origin": [0.0, 0.0, 0.0],
+      "material": "graphite",
+      "density": 2700,
+      "mass": 0.754561822199,
+      "com": [0.0, 0.00192245718949, 0.0102283704194],
+      "inertia": [0.000503915819962, 0.00158648035128, 0.00203040452903, 0.0, 0.0, -1.74312453465e-05],
+      "collision": {
+        "size": [0.16, 0.088, 0.018],
+        "center": [0.0, 0.0, 0.009]
+      },
+      "solids": [
+        {
+          "kind": "box",
+          "size": [0.16, 0.088, 0.018],
+          "center": [0.0, 0.0, 0.009],
+          "material": "graphite"
+        },
+        {
+          "kind": "box",
+          "size": [0.126, 0.024, 0.008],
+          "center": [0.0, 0.021, 0.022],
+          "material": "aluminium"
+        },
+        {
+          "kind": "box",
+          "size": [0.116, 0.012, 0.001],
+          "center": [0.0, 0.021, 0.0265],
+          "material": "graphite"
+        },
+        {
+          "kind": "cylinder",
+          "radius": 0.0042,
+          "height": 0.002,
+          "center": [-0.071, -0.035, 0.019],
+          "material": "steel"
+        },
+        {
+          "kind": "cylinder",
+          "radius": 0.0042,
+          "height": 0.002,
+          "center": [-0.071, 0.035, 0.019],
+          "material": "steel"
+        },
+        {
+          "kind": "cylinder",
+          "radius": 0.0042,
+          "height": 0.002,
+          "center": [0.071, -0.035, 0.019],
+          "material": "steel"
+        },
+        {
+          "kind": "cylinder",
+          "radius": 0.0042,
+          "height": 0.002,
+          "center": [0.071, 0.035, 0.019],
+          "material": "steel"
+        }
+      ]
+    },
+    {
+      "id": "crank",
+      "display": "Drive crank",
+      "glb": "crank",
+      "mjcf": "crank",
+      "usd": "/Gripper/crank",
+      "origin": [0.0, -0.021, 0.019],
+      "material": "amber",
+      "density": 2700,
+      "mass": 0.0172090106869,
+      "com": [0.00535196461852, 0.0, 0.00572650443297],
+      "inertia": [7.58656165619e-07, 2.12679242459e-06, 2.4097055953e-06, 0.0, -2.98966615548e-07, 0.0],
+      "collision": {
+        "size": [0.026, 0.026, 0.008],
+        "center": [0.0, 0.0, 0.004]
+      },
+      "solids": [
+        {
+          "kind": "cylinder",
+          "radius": 0.014,
+          "height": 0.005,
+          "center": [0.0, 0.0, 0.0025],
+          "material": "steel"
+        },
+        {
+          "kind": "box",
+          "size": [0.036, 0.013, 0.006],
+          "center": [0.01, 0.0, 0.008],
+          "material": "amber"
+        },
+        {
+          "kind": "cylinder",
+          "radius": 0.005,
+          "height": 0.003,
+          "center": [0.0, 0.0, 0.0125],
+          "material": "graphite"
+        },
+        {
+          "kind": "cylinder",
+          "radius": 0.004,
+          "height": 0.005,
+          "center": [0.024, 0.0, 0.0135],
+          "material": "steel"
+        }
+      ]
+    },
+    {
+      "id": "finger_left",
+      "display": "Left finger",
+      "glb": "finger_left",
+      "mjcf": "finger_left",
+      "usd": "/Gripper/finger_left",
+      "origin": [-0.034, 0.021, 0.027],
+      "material": "aluminium",
+      "density": 2700,
+      "mass": 0.0777816,
+      "com": [-0.000505415162455, 0.0, 0.0336498194946],
+      "inertia": [3.39800851235e-05, 3.15475826426e-05, 6.33089111913e-06, 0.0, -3.79353703971e-07, 0.0],
+      "collision": {
+        "size": [0.018, 0.026, 0.066],
+        "center": [0.0, 0.0, 0.033]
+      },
+      "solids": [
+        {
+          "kind": "box",
+          "size": [0.018, 0.026, 0.014],
+          "center": [0.0, 0.0, 0.007],
+          "material": "blue"
+        },
+        {
+          "kind": "box",
+          "size": [0.014, 0.026, 0.052],
+          "center": [-0.002, 0.0, 0.04],
+          "material": "aluminium"
+        },
+        {
+          "kind": "box",
+          "size": [0.004, 0.026, 0.032],
+          "center": [0.007, 0.0, 0.05],
+          "material": "rubber"
+        }
+      ]
+    },
+    {
+      "id": "finger_right",
+      "display": "Right finger",
+      "glb": "finger_right",
+      "mjcf": "finger_right",
+      "usd": "/Gripper/finger_right",
+      "origin": [0.034, 0.021, 0.027],
+      "material": "aluminium",
+      "density": 2700,
+      "mass": 0.0777816,
+      "com": [0.000505415162455, 0.0, 0.0336498194946],
+      "inertia": [3.39800851235e-05, 3.15475826426e-05, 6.33089111913e-06, 0.0, 3.79353703971e-07, 0.0],
+      "collision": {
+        "size": [0.018, 0.026, 0.066],
+        "center": [0.0, 0.0, 0.033]
+      },
+      "solids": [
+        {
+          "kind": "box",
+          "size": [0.018, 0.026, 0.014],
+          "center": [0.0, 0.0, 0.007],
+          "material": "blue"
+        },
+        {
+          "kind": "box",
+          "size": [0.014, 0.026, 0.052],
+          "center": [0.002, 0.0, 0.04],
+          "material": "aluminium"
+        },
+        {
+          "kind": "box",
+          "size": [0.004, 0.026, 0.032],
+          "center": [-0.007, 0.0, 0.05],
+          "material": "rubber"
+        }
+      ]
+    }
+  ],
+  "joints": [
+    {
+      "id": "crank",
+      "part": "crank",
+      "field": "crank",
+      "type": "hinge",
+      "axis": [0, 0, 1],
+      "limits": [0, 1.6]
+    },
+    {
+      "id": "slide_left",
+      "part": "finger_left",
+      "field": "left",
+      "type": "slide",
+      "axis": [1, 0, 0],
+      "limits": [0, 0.024700788535230934]
+    },
+    {
+      "id": "slide_right",
+      "part": "finger_right",
+      "field": "right",
+      "type": "slide",
+      "axis": [-1, 0, 0],
+      "limits": [0, 0.024700788535230934]
+    }
+  ]
+}
