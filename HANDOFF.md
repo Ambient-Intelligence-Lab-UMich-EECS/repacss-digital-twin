@@ -26,3 +26,8 @@ Use this file to continue the work in Codex or in a new Claude session.
 - Blender 5.3 Principled BSDF socket is `Anisotropic`, not `Anisotropic IOR Level`.
 - Headless Chromium without GPU flags runs the hall at 1 fps, and the viewer used to fall back to replay for ever.
 - `toktx` has no Homebrew formula: KTX2 uses the npm package `ktx2-encoder` (Basis WASM).
+
+## Claude artifact copy (2026-12-17)
+
+- Link: https://claude.ai/artifact/A9y6Ut3fwA5SgJ6FhT2wUQ (slug 4a22c47e-d8b4-496f-a0e6-a89702b6e195), private to Brian, replay mode (no FastAPI).
+- Build: `.venv/bin/python deploy/make_artifact.py`, then by hand: rename `*.jsonl` to `*.txt` (the artifact host does not serve .jsonl or .glb), upload the two GLBs with upload_asset (needs the `assets` capability), and patch the bundle to load `/_blob/<id>` for them. Automate this step next time.

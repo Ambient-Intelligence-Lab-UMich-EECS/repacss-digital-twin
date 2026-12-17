@@ -127,7 +127,7 @@ function gripper(group: T.Group) {
 export async function addRobot(scene: T.Scene, loader: GLTFLoader, robot: Robot, seed: number,
   problem: (message: string) => void) {
   const deck = cart(scene, robot)
-  const { scene: model } = await loader.loadAsync('/assets/' + robot.asset)
+  const { scene: model } = await loader.loadAsync(import.meta.env.BASE_URL + 'assets/' + robot.asset)
   deck.add(model)
   const hand = robot.joints === 'contract/parts.json' ? gripper(model) : null
   const local = hand ? await makeDrop(deck, hand.nodes, seed) : null

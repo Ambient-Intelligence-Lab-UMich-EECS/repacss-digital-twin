@@ -145,7 +145,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   orbit.enableDamping = true
   const ktx2 = new KTX2Loader().detectSupport(renderer)
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2)
-  const [model, walker] = await Promise.all([loader.loadAsync('/assets/hall.opt.glb'), makeWalker(plugins)])
+  const [model, walker] = await Promise.all([loader.loadAsync(import.meta.env.BASE_URL + 'assets/hall.opt.glb'), makeWalker(plugins)])
   const hall = model.scene
   if (hall.userData.layout_sha256 !== __LAYOUT_SHA__) throw Error('Rebuild the hall after a layout change')
   info.asset = hall.userData.source

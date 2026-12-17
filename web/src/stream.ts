@@ -69,7 +69,7 @@ export function subscribe<S extends Sample>(channel: Channel<S>, frame: (state: 
   let delay = 500
 
   async function replay(signal: AbortSignal) {
-    const response = await fetch('/assets/' + channel.replay, { signal })
+    const response = await fetch(import.meta.env.BASE_URL + 'assets/' + channel.replay, { signal })
     if (!response.ok) throw Error('Cannot load ' + channel.replay)
     const text = await response.text()
     if (signal.aborted) return
