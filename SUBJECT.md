@@ -18,3 +18,20 @@ Reference photos (26) are in `refs/repacss/` (git-ignored, reference only, do no
 - Extensible: a `scene/layout.json` holds rooms, rows, racks (ids like `R-A01`), and **mount points**. Sensors and robots are added later as plug-ins attached to mount points or floor positions, without changing the core code.
 - Live data: FastAPI WebSocket streams simulated per-rack inlet/outlet temperature, power (kW), and door state; the viewer colours racks by a selected metric.
 - Robots: MuJoCo stays the physics source of truth for robots. The gripper from the first plan is the first example robot plug-in.
+
+## Published facts (use these for rack contents)
+
+Sources: REPACSS user guide, architecture page <https://nsfcac.github.io/repacss-user-guide/understanding/repacss-system/architecture.html>; ACCESS resource pages <https://support.access-ci.org/documentation/resources/repaccs-cpu>, <https://support.access-ci.org/documentation/resources/repacss-gpu>.
+
+- 110 CPU nodes, each 2 × AMD EPYC 9754 (256 cores per node).
+- 8 GPU nodes, each 4 × NVIDIA H100 NVL 94 GB, 2 × Intel Xeon Gold 6448Y, 512 GB RAM, 2 × ConnectX-7 NDR 200 Gb/s.
+- 9 storage nodes, ~2.94 PB in total.
+- Ethernet: Dell PowerSwitch S5248-ON and S5232-ON, 25 Gb/s per node.
+- Site: Texas Tech Reese National Security Complex (RNSC); designed for variable (renewable) energy.
+- Not published (estimate from photos and mark as estimate in the UI): rack count, rack model, server chassis model, cooling unit model, room size.
+
+## Quality requirements (Brian, 2026-12-17, quoted): "交互 UI 风格要有设计 本身的twin要准确 真实 专业"
+
+- **Accurate:** rack elevations hold the real node counts above (CPU 1U/2U, GPU 2U, storage, switches, patch panels, UPS at the bottom), in a plausible rack plan. Every number that is an estimate has a `source: "estimate-photo"` field, every published number has `source: <url>`; the UI shows which is which.
+- **Realistic:** PBR materials matched to the photos (powder-coated black steel with hex perforation, smoked glass, brushed aluminium frames, sealed concrete, drop-ceiling tiles, LED panels, insulated black pipe), baked lighting (Cycles lightmap/AO) plus real-time reflections, server front panels with emissive status LEDs, cable trays with cables. Target: a screenshot from the same position as a reference photo looks like the photo (acceptance compares edges/layout with OpenCV, not pixel colour).
+- **Professional, designed UI:** a real visual system (not default controls): dark operations-console style, one typeface pair, consistent spacing scale, a rack inspector panel (elevation diagram U by U, node list, live temp/power sparklines), a floor-plan minimap with the user position, metric overlay legend (inlet temp, power, utilisation), alerts list, walk/orbit/plan view switch, keyboard help. Use the frontend-design approach; no emoji, no generic gradients.
