@@ -2,13 +2,15 @@ import * as T from 'three/webgpu'
 import { mix, color, normalWorld } from 'three/tsl'
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import spec from '../../contract/parts.json' with { type: 'json' }
+import { assetUrl } from './assets.ts'
 import { makeDrop } from './drop.ts'
 import { mount, metrics, type Facility, type Plugin, type Robot, type Sensor } from './layout.ts'
 import { commands, decode, subscribe, type Link, type State } from './stream.ts'
 
 declare const __CONTRACT_SHA__: string
 declare const __PLUGINS__: Plugin[]
-export const plugins = __PLUGINS__
+export const plugins: Plugin[] = import.meta.env?.VITE_ARTIFACT_PLUGINS
+  ? JSON.parse(import.meta.env.VITE_ARTIFACT_PLUGINS) : __PLUGINS__
 export const robots = plugins.filter(p => p.type === 'robot')
 export const sensors = plugins.filter(p => p.type === 'sensor')
 
@@ -78,7 +80,8 @@ function gripper(group: T.Group) {
   const pads: T.Mesh[] = []
   let ao = false
   for (const part of spec.parts) {
-    const node = group.getObjectByName(part.glb)
+    const { glb } = part
+    const node = group.getObjectByName(glb)
     const [x, y, z] = part.origin
     if (!node || node.userData.id !== part.id || node.userData.contract_sha256 !== __CONTRACT_SHA__ ||
         node.position.distanceTo(new T.Vector3(x, z, -y)) > 1e-6) throw Error('Stale part ' + part.id)
@@ -127,7 +130,7 @@ function gripper(group: T.Group) {
 export async function addRobot(scene: T.Scene, loader: GLTFLoader, robot: Robot, seed: number,
   problem: (message: string) => void) {
   const deck = cart(scene, robot)
-  const { scene: model } = await loader.loadAsync(import.meta.env.BASE_URL + 'assets/' + robot.asset)
+  const { scene: model } = await loader.loadAsync(assetUrl(robot.asset))
   deck.add(model)
   const hand = robot.joints === 'contract/parts.json' ? gripper(model) : null
   const local = hand ? await makeDrop(deck, hand.nodes, seed) : null

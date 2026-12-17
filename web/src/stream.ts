@@ -1,4 +1,5 @@
 import spec from '../../contract/parts.json' with { type: 'json' }
+import { assetUrl, facilityFile } from './assets.ts'
 import { coolers, racks, layout, type Facility } from './layout.ts'
 
 export type State = {
@@ -57,7 +58,7 @@ export function decodeFacility(line: string): Facility {
 
 type Sample = { t: number; source: string }
 type Channel<S> = { stream: string; replay: string; hz: number; offset: number; parse: (line: string) => S }
-export const facilityChannel = { stream: '/ws/facility', replay: 'facility.jsonl', hz: 5, offset: 0, parse: decodeFacility }
+export const facilityChannel = { stream: '/ws/facility', replay: facilityFile, hz: 5, offset: 0, parse: decodeFacility }
 
 export function subscribe<S extends Sample>(channel: Channel<S>, frame: (state: S) => void,
   status: (link: Link) => void, problem: (message: string) => void) {
@@ -69,7 +70,7 @@ export function subscribe<S extends Sample>(channel: Channel<S>, frame: (state: 
   let delay = 500
 
   async function replay(signal: AbortSignal) {
-    const response = await fetch(import.meta.env.BASE_URL + 'assets/' + channel.replay, { signal })
+    const response = await fetch(assetUrl(channel.replay), { signal })
     if (!response.ok) throw Error('Cannot load ' + channel.replay)
     const text = await response.text()
     if (signal.aborted) return

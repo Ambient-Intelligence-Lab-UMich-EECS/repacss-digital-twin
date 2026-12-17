@@ -4,12 +4,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { MeshBVH } from 'three-mesh-bvh'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
-import { layout, racks, fraction, type Facility, type Metric, type View } from './layout'
-import { addRobot, cartControls, plugins, robots, sensors, strip } from './plugins'
-import { makeWalker } from './navigation'
-import { doorCorners, rackPicker } from './picking'
-import { doorState, facilityChannel, params, subscribe, type Link, type State } from './stream'
+import { assetUrl, hallFile } from './assets.ts'
+import { layout, racks, fraction, type Facility, type Metric, type View } from './layout.ts'
+import { addRobot, cartControls, plugins, robots, sensors, strip } from './plugins.ts'
+import { makeWalker } from './navigation.ts'
+import { doorCorners, rackPicker } from './picking.ts'
+import { doorState, facilityChannel, params, subscribe, type Link, type State } from './stream.ts'
 
 declare const __LAYOUT_SHA__: string
 export type Twin = {
@@ -53,6 +55,15 @@ const point = ([x, y, z]: number[]) => new T.Vector3(x, z, -y)
 const photo = params.get('camera') === 'IMG_7624'
 const speed = 1.75
 
+// The orbit target can be 22 m away. From inside the hall even the room
+// diagonal is under 17 m. The plan looks straight down from 16 m.
+export const clipping = {
+  orbit: { near: .2, far: 40 },
+  walk: { near: .08, far: 20 },
+  robot: { near: .05, far: 20 },
+  plan: { near: 10, far: 18 },
+}
+
 function lighting(scene: T.Scene, renderer: T.WebGPURenderer) {
   scene.background = new T.Color(0x171e23)
   const env = new RoomEnvironment()
@@ -68,8 +79,9 @@ function lighting(scene: T.Scene, renderer: T.WebGPURenderer) {
   Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .2, far: 24 })
   key.shadow.camera.updateProjectionMatrix()
   key.shadow.mapSize.set(2048, 2048)
-  key.shadow.normalBias = .003
-  key.shadow.bias = -.00015
+  // One shadow texel along the normal, plus a small depth offset.
+  key.shadow.normalBias = 16 / key.shadow.mapSize.x
+  key.shadow.bias = -.00025
   scene.add(key, new T.HemisphereLight(0xfffbf1, 0xd8cfc1, 1.4))
   for (const z of [-2.4, -.8, .8, 2.4]) {
     const led = new T.PointLight(0xfff5e2, 3.8, 4.4, 1.65)
@@ -79,11 +91,43 @@ function lighting(scene: T.Scene, renderer: T.WebGPURenderer) {
   return reflection
 }
 
+// The GLB contains a flat sheet of individual hexagonal rings. Rasterise the
+// actual triangles once so the GPU can filter their coverage at every scale.
+export function grille(geometry: T.BufferGeometry, anisotropy: number) {
+  geometry.computeBoundingBox()
+  const bounds = geometry.boundingBox!
+  const size = bounds.getSize(new T.Vector3())
+  const center = bounds.getCenter(new T.Vector3())
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = 4096
+  const ctx = canvas.getContext('2d')!
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.fillStyle = 'white'
+  const position = geometry.getAttribute('position')
+  const index = geometry.getIndex()
+  ctx.beginPath()
+  for (let i = 0; i < (index?.count ?? position.count); ++i) {
+    const vertex = index?.getX(i) ?? i
+    const x = (bounds.max.z - position.getZ(vertex)) * canvas.width / size.z
+    const y = (bounds.max.y - position.getY(vertex)) * canvas.height / size.y
+    if (i % 3 === 0) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
+  }
+  ctx.fill()
+  const mask = new T.CanvasTexture(canvas)
+  mask.anisotropy = anisotropy
+  const plane = new T.PlaneGeometry(size.z, size.y).rotateY(Math.PI/2).translate(center.x, center.y, center.z)
+  // Use the original openings when picking through a hinged door.
+  return { plane, mask, picking: new MeshBVH(geometry) }
+}
+
 function overlays(scene: T.Scene) {
   const { width, depth, height } = layout.rack
-  const geometry = new T.BoxGeometry(depth+.01, height+.012, width-.006)
+  const geometry = new T.BoxGeometry(depth+.026, height+.012, width-.004)
   const outline = new T.LineSegments(new T.EdgesGeometry(geometry), new T.LineBasicMaterial({ color: 0x56ffda }))
-  outline.scale.setScalar(1.006)
+  // Clear the side panels and door handles without sharing their depth.
+  outline.scale.set(1.006, 1.006, (width+.006)/(width-.004))
   scene.add(outline)
   const surfaces = racks.map(rack => {
     const level = uniform(0)
@@ -128,13 +172,14 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   if ('isWebGPUBackend' in renderer.backend) info.backend = 'WebGPU'
   else if ('isWebGLBackend' in renderer.backend) info.backend = 'WebGL2'
   else throw Error('Unknown renderer backend')
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFShadowMap
   renderer.toneMapping = T.ACESFilmicToneMapping
   const scene = new T.Scene()
   const reflection = lighting(scene, renderer)
-  const perspective = new T.PerspectiveCamera(45, 1, .012, 55)
-  const plan = new T.OrthographicCamera(-5, 5, 6, -6, .1, 40)
+  const perspective = new T.PerspectiveCamera(45, 1, clipping.orbit.near, clipping.orbit.far)
+  const plan = new T.OrthographicCamera(-5, 5, 6, -6, clipping.plan.near, clipping.plan.far)
   plan.up.set(0, 0, -1)
   plan.position.set(0, 16, 0)
   plan.lookAt(0, 0, 0)
@@ -145,7 +190,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   orbit.enableDamping = true
   const ktx2 = new KTX2Loader().detectSupport(renderer)
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2)
-  const [model, walker] = await Promise.all([loader.loadAsync(import.meta.env.BASE_URL + 'assets/hall.opt.glb'), makeWalker(plugins)])
+  const [model, walker] = await Promise.all([loader.loadAsync(assetUrl(hallFile)), makeWalker(plugins)])
   const hall = model.scene
   if (hall.userData.layout_sha256 !== __LAYOUT_SHA__) throw Error('Rebuild the hall after a layout change')
   info.asset = hall.userData.source
@@ -153,6 +198,8 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   const layers: T.Object3D[] = []
   const walls: T.Object3D[] = []
   const doors: { node: T.Object3D; origin: T.Vector3; rotation: T.Quaternion; progress: number }[] = []
+  const anisotropy = T.MathUtils.clamp(renderer.getMaxAnisotropy(), 1, 4)
+  let perforations: ReturnType<typeof grille> | undefined
   hall.traverse(obj => {
     const { layer } = obj.userData
     if (layer === 'shell' || layer === 'overhead') layers.push(obj)
@@ -163,6 +210,16 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     if (!(obj instanceof T.Mesh)) return
     const mat = obj.material as T.MeshStandardMaterial
     if (mat.name.startsWith('concrete')) info.textures.hall = !!mat.map && !!mat.normalMap
+    for (const map of [mat.map, mat.normalMap, mat.aoMap]) {
+      if (map && map.mipmaps.length > 1) map.anisotropy = anisotropy
+    }
+    if (mat.name === 'mesh') {
+      perforations ??= grille(obj.geometry, anisotropy)
+      obj.geometry = perforations.plane
+      obj.raycast = perforations.picking.raycastObject3D.bind(perforations.picking, obj)
+      mat.alphaMap = perforations.mask
+      mat.alphaToCoverage = true
+    }
     if (mat.name === 'smoke') mat.depthWrite = false
     obj.castShadow = !['tile', 'white', 'smoke', 'panel', 'strip', 'mesh'].includes(mat.name) &&
       !mat.name.startsWith('white') && !['shell', 'wall', 'overhead'].includes(obj.parent?.userData.layer ?? layer)
@@ -230,6 +287,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
       object.visible = object.userData.layer === 'shell' ? value === 'walk' || value === 'robot' : value !== 'plan'
     }
     perspective.fov = photo ? layout.camera.verticalFov : value === 'walk' ? 74 : 45
+    if (value !== 'plan') Object.assign(perspective, clipping[value])
     if (value === 'orbit') {
       orbit.target.set(0, 1, 0)
       perspective.position.set(6.4, 5.7, 7.6)
@@ -389,6 +447,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
       walker.dispose()
       carts.forEach(c => c.dispose())
       ktx2.dispose()
+      perforations?.mask.dispose()
       reflection.dispose()
       scene.traverse(obj => {
         if (obj instanceof T.Mesh || obj instanceof T.LineSegments) {
