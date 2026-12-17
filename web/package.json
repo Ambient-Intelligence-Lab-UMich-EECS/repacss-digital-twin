@@ -27,7 +27,9 @@
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
     "@vitejs/plugin-react": "6.3.1",
+    "ktx2-encoder": "^0.6.0",
     "oxlint": "1.98.0",
+    "sharp": "^0.35.6",
     "typescript": "7.0.2",
     "vite": "8.4.4"
   }

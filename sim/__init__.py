@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 
 import mujoco as mj
 
-from contract import CAD_FILE, ROOT, load, with_cad
+from contract import CAD_FILE, PART_IDS, ROOT, load, with_cad
 
 
 def vector(values):
@@ -80,19 +80,36 @@ class Gripper:
         return {"t": round(self.data.time, 9), "joints": joints, "contacts": contacts, "source": "mujoco"}
 
 
+def finite(value):
+    return type(value) in (int, float) and abs(value) <= 1.7976931348623157e308
+
+
+def valid_contact(contact):
+    if not isinstance(contact, dict) or set(contact) != {"parts", "depth"}:
+        return False
+    parts = contact["parts"]
+    return (isinstance(parts, list) and len(parts) == 2 and parts[0] != parts[1]
+            and all(p in PART_IDS for p in parts)
+            and finite(contact["depth"]) and contact["depth"] >= 0)
+
+
 def validate_frames(frames):
     spec = load()
     if not frames:
         raise ValueError("Replay is empty")
     for n, frame in enumerate(frames, 1):
-        if (not math.isclose(frame["t"], n / spec["solver"]["stream_hz"], abs_tol=1e-8)
+        if (not isinstance(frame, dict) or not finite(frame.get("t"))
+                or abs(frame["t"] - n / spec["solver"]["stream_hz"]) > 1e-8
                 or frame.get("source") not in ("mujoco", "replay")
-                or not isinstance(frame["contacts"], list)
+                or not isinstance(frame.get("contacts"), list)
+                or not all(map(valid_contact, frame["contacts"]))
+                or not isinstance(frame.get("joints"), dict)
                 or set(frame["joints"]) != {j["field"] for j in spec["joints"]}):
             raise ValueError(f"Invalid frame {n}")
         for j in spec["joints"]:
             low, high = j["limits"]
-            if not low - 1e-7 <= frame["joints"][j["field"]] <= high + 1e-7:
+            value = frame["joints"][j["field"]]
+            if not finite(value) or not low - 1e-7 <= value <= high + 1e-7:
                 raise ValueError(f"Invalid joint in frame {n}")
         travel = spec["coupling"]["radius"] * (1 - math.cos(frame["joints"]["crank"]))
         if any(abs(frame["joints"][field] - travel) >= 0.00025 for field in ("left", "right")):

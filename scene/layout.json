@@ -1,0 +1,513 @@
+{
+  "name": "REPACSS",
+  "frame": "right-handed Z-up metres",
+  "site": {
+    "name": "Texas Tech · Reese National Security Complex / GLEAMM",
+    "scope": "Site capacities only",
+    "status": "published",
+    "solarKW": 150,
+    "windKW": 900,
+    "dieselKW": 500,
+    "batteryKW": 48,
+    "source": "https://www.depts.ttu.edu/research/energy-institute/grid-integration-resilience.php"
+  },
+  "inventory": {
+    "cpu": 110,
+    "gpu": 8,
+    "storage": 9,
+    "login": 3,
+    "status": "published",
+    "source": "https://nsfcac.github.io/repacss-user-guide/understanding/repacss-system/architecture.html",
+    "also": "https://www.repacss.org/resources/"
+  },
+  "network": {
+    "rateGbps": 25,
+    "switches": ["S5248-ON", "S5232-ON"],
+    "status": "published",
+    "source": "https://nsfcac.github.io/repacss-user-guide/understanding/repacss-system/architecture.html"
+  },
+  "serverSpace": {"units": 260, "source": "https://www.repacss.org/resources/", "status": "inferred", "basis": "Sum of published chassis heights"},
+  "equipment": {
+    "cpu": {
+      "heightU": 2,
+      "source": "https://www.repacss.org/resources/",
+      "status": "published",
+      "spec": {"processors": 2, "model": "AMD EPYC 9754", "cores": 256, "source": "https://support.access-ci.org/documentation/resources/repaccs-cpu"},
+      "appearance": "R7625 class (inferred)"
+    },
+    "gpu": {
+      "heightU": 2,
+      "source": "https://www.repacss.org/resources/",
+      "status": "published",
+      "spec": {
+        "accelerators": 4,
+        "accelerator": "NVIDIA H100 NVL",
+        "deviceGB": 94,
+        "processors": 2,
+        "model": "Intel Xeon Gold 6448Y",
+        "ramGB": 512,
+        "adapters": 2,
+        "adapter": "ConnectX-7 NDR",
+        "adapterGbps": 200,
+        "source": "https://support.access-ci.org/documentation/resources/repacss-gpu"
+      },
+      "appearance": "R760xa class (inferred)"
+    },
+    "storage": {
+      "heightU": 2,
+      "source": "https://www.repacss.org/resources/",
+      "status": "published",
+      "spec": {"approxTotalPB": 2.94, "source": "https://nsfcac.github.io/repacss-user-guide/understanding/repacss-system/architecture.html"}
+    },
+    "login": {"heightU": 2, "source": "https://www.repacss.org/resources/", "status": "published"},
+    "S5248-ON": {"heightU": 1, "source": "estimate-photo", "status": "estimated"},
+    "S5232-ON": {"heightU": 1, "source": "estimate-photo", "status": "estimated"},
+    "patch": {"heightU": 1, "source": "estimate-photo", "status": "estimated"},
+    "ups": {"heightU": 3, "source": "estimate-photo", "status": "estimated"}
+  },
+  "rack": {
+    "model": "APC NetShelter SX AR3300",
+    "status": "inferred",
+    "units": 42,
+    "width": 0.6,
+    "depth": 1.2,
+    "height": 1.991,
+    "source": "https://shop.se.com/pro/us/en/product/apc-netshelter-sx-server-rack-enclosure-42u-black-1991h-x-600w-x-1200d-mm/"
+  },
+  "cooler": {
+    "model": "APC InRow RC ACRC301S",
+    "status": "inferred",
+    "width": 0.3,
+    "depth": 1.095,
+    "height": 1.991,
+    "source": "https://www.mouser.com/datasheet/3/187/6/ACRC301S_document.pdf"
+  },
+  "room": {"id": "room", "type": "hangar", "size": [10, 12, 3.6], "source": "estimate-photo"},
+  "pod": {
+    "id": "POD-1",
+    "model": "EcoAisle style",
+    "aisle": 1.2,
+    "source": "https://download.se.com/files?p_Doc_Ref=990-5222_EN",
+    "status": "inferred",
+    "roof": {"size": [1.2, 6.3, 0.06], "at": [0, 0, 2.23], "source": "estimate-photo"},
+    "doors": [{"id": "D-S", "at": [0, -3.19, 0], "open": false, "source": "estimate-photo"}, {"id": "D-N", "at": [0, 3.19, 0], "open": false, "source": "estimate-photo"}]
+  },
+  "camera": {"view": "IMG_7624", "eye": [0.14, -3.04, 1.15], "look": [-4.13, 2.46, 0.22], "verticalFov": 95, "source": "estimate-photo"},
+  "rows": [
+    {
+      "id": "ROW-A",
+      "facing": "+X",
+      "positions": [
+        {
+          "id": "R-A01",
+          "kind": "rack",
+          "at": [-1.2, -2.85, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-001", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "LOGIN-001", "kind": "login", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-001", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-002", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-003", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-004", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-005", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-006", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "CPU-007", "kind": "cpu", "u": 32, "source": "estimate-photo"},
+            {"id": "S5248-ON-001", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-001", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {
+          "id": "R-A02",
+          "kind": "rack",
+          "at": [-1.2, -2.25, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-002", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "GPU-001", "kind": "gpu", "u": 4, "source": "estimate-photo"},
+            {"id": "GPU-002", "kind": "gpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-008", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-009", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-010", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-011", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-012", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "CPU-013", "kind": "cpu", "u": 32, "source": "estimate-photo"},
+            {"id": "S5248-ON-002", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-002", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {"id": "COOL-A01", "kind": "cooler", "at": [-1.1475, -1.8, 0], "source": "estimate-photo"},
+        {
+          "id": "R-A03",
+          "kind": "rack",
+          "at": [-1.2, -1.35, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-003", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "CPU-014", "kind": "cpu", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-015", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-016", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-017", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-018", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-019", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-020", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-003", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-003", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {
+          "id": "R-A04",
+          "kind": "rack",
+          "at": [-1.2, -0.75, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-004", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "CPU-021", "kind": "cpu", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-022", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-023", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-024", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-025", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-026", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-027", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-004", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-004", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {
+          "id": "R-A05",
+          "kind": "rack",
+          "at": [-1.2, -0.15, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-005", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "CPU-028", "kind": "cpu", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-029", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-030", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-031", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-032", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-033", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-034", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-005", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "S5232-ON-001", "kind": "S5232-ON", "u": 41, "source": "estimate-photo"},
+            {"id": "PATCH-005", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {"id": "COOL-A02", "kind": "cooler", "at": [-1.1475, 0.3, 0], "source": "estimate-photo"},
+        {
+          "id": "R-A06",
+          "kind": "rack",
+          "at": [-1.2, 0.75, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-006", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "GPU-003", "kind": "gpu", "u": 4, "source": "estimate-photo"},
+            {"id": "GPU-004", "kind": "gpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-035", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-036", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-037", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-038", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-039", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-006", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-006", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {
+          "id": "R-A07",
+          "kind": "rack",
+          "at": [-1.2, 1.35, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-007", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "CPU-040", "kind": "cpu", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-041", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-042", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-043", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-044", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-045", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-046", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-007", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-007", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {
+          "id": "R-A08",
+          "kind": "rack",
+          "at": [-1.2, 1.95, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-008", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "STORAGE-001", "kind": "storage", "u": 4, "source": "estimate-photo"},
+            {"id": "STORAGE-002", "kind": "storage", "u": 6, "source": "estimate-photo"},
+            {"id": "STORAGE-003", "kind": "storage", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-047", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-048", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-049", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-050", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-008", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-008", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {"id": "COOL-A03", "kind": "cooler", "at": [-1.1475, 2.4, 0], "source": "estimate-photo"},
+        {
+          "id": "R-A09",
+          "kind": "rack",
+          "at": [-1.2, 2.85, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-009", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "STORAGE-004", "kind": "storage", "u": 4, "source": "estimate-photo"},
+            {"id": "STORAGE-005", "kind": "storage", "u": 6, "source": "estimate-photo"},
+            {"id": "STORAGE-006", "kind": "storage", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-051", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-052", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-053", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-054", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-009", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-009", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ROW-B",
+      "facing": "-X",
+      "positions": [
+        {
+          "id": "R-B01",
+          "kind": "rack",
+          "at": [1.2, -2.85, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-010", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "LOGIN-002", "kind": "login", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-055", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-056", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-057", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-058", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-059", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-060", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "CPU-061", "kind": "cpu", "u": 32, "source": "estimate-photo"},
+            {"id": "S5248-ON-010", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-010", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {
+          "id": "R-B02",
+          "kind": "rack",
+          "at": [1.2, -2.25, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-011", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "GPU-005", "kind": "gpu", "u": 4, "source": "estimate-photo"},
+            {"id": "GPU-006", "kind": "gpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-062", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-063", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-064", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-065", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-066", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "CPU-067", "kind": "cpu", "u": 32, "source": "estimate-photo"},
+            {"id": "S5248-ON-011", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-011", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {"id": "COOL-B01", "kind": "cooler", "at": [1.1475, -1.8, 0], "source": "estimate-photo"},
+        {
+          "id": "R-B03",
+          "kind": "rack",
+          "at": [1.2, -1.35, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-012", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "CPU-068", "kind": "cpu", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-069", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-070", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-071", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-072", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-073", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-074", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-012", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-012", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {
+          "id": "R-B04",
+          "kind": "rack",
+          "at": [1.2, -0.75, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-013", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "CPU-075", "kind": "cpu", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-076", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-077", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-078", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-079", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-080", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-081", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-013", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-013", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {
+          "id": "R-B05",
+          "kind": "rack",
+          "at": [1.2, -0.15, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-014", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "CPU-082", "kind": "cpu", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-083", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-084", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-085", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-086", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-087", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-088", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-014", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "S5232-ON-002", "kind": "S5232-ON", "u": 41, "source": "estimate-photo"},
+            {"id": "PATCH-014", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {"id": "COOL-B02", "kind": "cooler", "at": [1.1475, 0.3, 0], "source": "estimate-photo"},
+        {
+          "id": "R-B06",
+          "kind": "rack",
+          "at": [1.2, 0.75, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-015", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "GPU-007", "kind": "gpu", "u": 4, "source": "estimate-photo"},
+            {"id": "GPU-008", "kind": "gpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-089", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-090", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-091", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-092", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-093", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-015", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-015", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {
+          "id": "R-B07",
+          "kind": "rack",
+          "at": [1.2, 1.35, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-016", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "CPU-094", "kind": "cpu", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-095", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-096", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-097", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-098", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-099", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-100", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-016", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-016", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {
+          "id": "R-B08",
+          "kind": "rack",
+          "at": [1.2, 1.95, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-017", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "LOGIN-003", "kind": "login", "u": 4, "source": "estimate-photo"},
+            {"id": "CPU-101", "kind": "cpu", "u": 6, "source": "estimate-photo"},
+            {"id": "CPU-102", "kind": "cpu", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-103", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-104", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-105", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-106", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-017", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-017", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        },
+        {"id": "COOL-B03", "kind": "cooler", "at": [1.1475, 2.4, 0], "source": "estimate-photo"},
+        {
+          "id": "R-B09",
+          "kind": "rack",
+          "at": [1.2, 2.85, 0],
+          "source": "estimate-photo",
+          "elevation": [
+            {"id": "UPS-018", "kind": "ups", "u": 1, "source": "estimate-photo"},
+            {"id": "STORAGE-007", "kind": "storage", "u": 4, "source": "estimate-photo"},
+            {"id": "STORAGE-008", "kind": "storage", "u": 6, "source": "estimate-photo"},
+            {"id": "STORAGE-009", "kind": "storage", "u": 8, "source": "estimate-photo"},
+            {"id": "CPU-107", "kind": "cpu", "u": 10, "source": "estimate-photo"},
+            {"id": "CPU-108", "kind": "cpu", "u": 26, "source": "estimate-photo"},
+            {"id": "CPU-109", "kind": "cpu", "u": 28, "source": "estimate-photo"},
+            {"id": "CPU-110", "kind": "cpu", "u": 30, "source": "estimate-photo"},
+            {"id": "S5248-ON-018", "kind": "S5248-ON", "u": 40, "source": "estimate-photo"},
+            {"id": "PATCH-018", "kind": "patch", "u": 42, "source": "estimate-photo"}
+          ]
+        }
+      ]
+    }
+  ],
+  "mounts": [
+    {"id": "R-A01-TOP", "kind": "rack-top", "parent": "R-A01", "at": [-1.2, -2.85, 1.991], "source": "estimate-photo"},
+    {"id": "R-A01-DOOR", "kind": "rack-door", "parent": "R-A01", "at": [-0.6, -2.85, 1.4], "source": "estimate-photo"},
+    {"id": "R-A02-TOP", "kind": "rack-top", "parent": "R-A02", "at": [-1.2, -2.25, 1.991], "source": "estimate-photo"},
+    {"id": "R-A02-DOOR", "kind": "rack-door", "parent": "R-A02", "at": [-0.6, -2.25, 1.4], "source": "estimate-photo"},
+    {"id": "R-A03-TOP", "kind": "rack-top", "parent": "R-A03", "at": [-1.2, -1.35, 1.991], "source": "estimate-photo"},
+    {"id": "R-A03-DOOR", "kind": "rack-door", "parent": "R-A03", "at": [-0.6, -1.35, 1.4], "source": "estimate-photo"},
+    {"id": "R-A04-TOP", "kind": "rack-top", "parent": "R-A04", "at": [-1.2, -0.75, 1.991], "source": "estimate-photo"},
+    {"id": "R-A04-DOOR", "kind": "rack-door", "parent": "R-A04", "at": [-0.6, -0.75, 1.4], "source": "estimate-photo"},
+    {"id": "R-A05-TOP", "kind": "rack-top", "parent": "R-A05", "at": [-1.2, -0.15, 1.991], "source": "estimate-photo"},
+    {"id": "R-A05-DOOR", "kind": "rack-door", "parent": "R-A05", "at": [-0.6, -0.15, 1.4], "source": "estimate-photo"},
+    {"id": "R-A06-TOP", "kind": "rack-top", "parent": "R-A06", "at": [-1.2, 0.75, 1.991], "source": "estimate-photo"},
+    {"id": "R-A06-DOOR", "kind": "rack-door", "parent": "R-A06", "at": [-0.6, 0.75, 1.4], "source": "estimate-photo"},
+    {"id": "R-A07-TOP", "kind": "rack-top", "parent": "R-A07", "at": [-1.2, 1.35, 1.991], "source": "estimate-photo"},
+    {"id": "R-A07-DOOR", "kind": "rack-door", "parent": "R-A07", "at": [-0.6, 1.35, 1.4], "source": "estimate-photo"},
+    {"id": "R-A08-TOP", "kind": "rack-top", "parent": "R-A08", "at": [-1.2, 1.95, 1.991], "source": "estimate-photo"},
+    {"id": "R-A08-DOOR", "kind": "rack-door", "parent": "R-A08", "at": [-0.6, 1.95, 1.4], "source": "estimate-photo"},
+    {"id": "R-A09-TOP", "kind": "rack-top", "parent": "R-A09", "at": [-1.2, 2.85, 1.991], "source": "estimate-photo"},
+    {"id": "R-A09-DOOR", "kind": "rack-door", "parent": "R-A09", "at": [-0.6, 2.85, 1.4], "source": "estimate-photo"},
+    {"id": "R-B01-TOP", "kind": "rack-top", "parent": "R-B01", "at": [1.2, -2.85, 1.991], "source": "estimate-photo"},
+    {"id": "R-B01-DOOR", "kind": "rack-door", "parent": "R-B01", "at": [0.6, -2.85, 1.4], "source": "estimate-photo"},
+    {"id": "R-B02-TOP", "kind": "rack-top", "parent": "R-B02", "at": [1.2, -2.25, 1.991], "source": "estimate-photo"},
+    {"id": "R-B02-DOOR", "kind": "rack-door", "parent": "R-B02", "at": [0.6, -2.25, 1.4], "source": "estimate-photo"},
+    {"id": "R-B03-TOP", "kind": "rack-top", "parent": "R-B03", "at": [1.2, -1.35, 1.991], "source": "estimate-photo"},
+    {"id": "R-B03-DOOR", "kind": "rack-door", "parent": "R-B03", "at": [0.6, -1.35, 1.4], "source": "estimate-photo"},
+    {"id": "R-B04-TOP", "kind": "rack-top", "parent": "R-B04", "at": [1.2, -0.75, 1.991], "source": "estimate-photo"},
+    {"id": "R-B04-DOOR", "kind": "rack-door", "parent": "R-B04", "at": [0.6, -0.75, 1.4], "source": "estimate-photo"},
+    {"id": "R-B05-TOP", "kind": "rack-top", "parent": "R-B05", "at": [1.2, -0.15, 1.991], "source": "estimate-photo"},
+    {"id": "R-B05-DOOR", "kind": "rack-door", "parent": "R-B05", "at": [0.6, -0.15, 1.4], "source": "estimate-photo"},
+    {"id": "R-B06-TOP", "kind": "rack-top", "parent": "R-B06", "at": [1.2, 0.75, 1.991], "source": "estimate-photo"},
+    {"id": "R-B06-DOOR", "kind": "rack-door", "parent": "R-B06", "at": [0.6, 0.75, 1.4], "source": "estimate-photo"},
+    {"id": "R-B07-TOP", "kind": "rack-top", "parent": "R-B07", "at": [1.2, 1.35, 1.991], "source": "estimate-photo"},
+    {"id": "R-B07-DOOR", "kind": "rack-door", "parent": "R-B07", "at": [0.6, 1.35, 1.4], "source": "estimate-photo"},
+    {"id": "R-B08-TOP", "kind": "rack-top", "parent": "R-B08", "at": [1.2, 1.95, 1.991], "source": "estimate-photo"},
+    {"id": "R-B08-DOOR", "kind": "rack-door", "parent": "R-B08", "at": [0.6, 1.95, 1.4], "source": "estimate-photo"},
+    {"id": "R-B09-TOP", "kind": "rack-top", "parent": "R-B09", "at": [1.2, 2.85, 1.991], "source": "estimate-photo"},
+    {"id": "R-B09-DOOR", "kind": "rack-door", "parent": "R-B09", "at": [0.6, 2.85, 1.4], "source": "estimate-photo"},
+    {"id": "CEILING-1", "kind": "aisle-ceiling", "parent": "POD-1", "at": [0, -2, 2.2], "source": "estimate-photo"},
+    {"id": "CEILING-2", "kind": "aisle-ceiling", "parent": "POD-1", "at": [0, 0, 2.2], "source": "estimate-photo"},
+    {"id": "CEILING-3", "kind": "aisle-ceiling", "parent": "POD-1", "at": [0, 2, 2.2], "source": "estimate-photo"},
+    {"id": "GRID-0-0", "kind": "floor-grid", "parent": "room", "at": [-3, -4, 0], "source": "estimate-photo"},
+    {"id": "GRID-0-4", "kind": "floor-grid", "parent": "room", "at": [-3, 0, 0], "source": "estimate-photo"},
+    {"id": "GRID-0-8", "kind": "floor-grid", "parent": "room", "at": [-3, 4, 0], "source": "estimate-photo"},
+    {"id": "GRID-3-0", "kind": "floor-grid", "parent": "room", "at": [0, -4, 0], "source": "estimate-photo"},
+    {"id": "GRID-3-4", "kind": "floor-grid", "parent": "room", "at": [0, 0, 0], "source": "estimate-photo"},
+    {"id": "GRID-3-8", "kind": "floor-grid", "parent": "room", "at": [0, 4, 0], "source": "estimate-photo"},
+    {"id": "GRID-6-0", "kind": "floor-grid", "parent": "room", "at": [3, -4, 0], "source": "estimate-photo"},
+    {"id": "GRID-6-4", "kind": "floor-grid", "parent": "room", "at": [3, 0, 0], "source": "estimate-photo"},
+    {"id": "GRID-6-8", "kind": "floor-grid", "parent": "room", "at": [3, 4, 0], "source": "estimate-photo"}
+  ],
+  "fixtures": [
+    {"id": "TRAY-A", "kind": "tray", "at": [-0.94, 0, 2.45], "size": [0.44, 6.3, 0.1], "source": "estimate-photo"},
+    {"id": "SUPPLY-A", "kind": "pipe", "at": [-1.43, 0, 2.94], "size": [0.083, 6.5, 0.083], "source": "estimate-photo"},
+    {"id": "RETURN-A", "kind": "pipe", "at": [-1.62, 0, 2.94], "size": [0.083, 6.5, 0.083], "source": "estimate-photo"},
+    {"id": "TRAY-B", "kind": "tray", "at": [0.94, 0, 2.45], "size": [0.44, 6.3, 0.1], "source": "estimate-photo"},
+    {"id": "SUPPLY-B", "kind": "pipe", "at": [1.43, 0, 2.94], "size": [0.083, 6.5, 0.083], "source": "estimate-photo"},
+    {"id": "RETURN-B", "kind": "pipe", "at": [1.62, 0, 2.94], "size": [0.083, 6.5, 0.083], "source": "estimate-photo"},
+    {"id": "ROLL", "kind": "roll-up", "at": [1, 5.94, 1.5], "size": [3.4, 0.12, 3], "source": "estimate-photo"},
+    {"id": "TANK", "kind": "tank", "at": [-1.85, 5.22, 0.75], "size": [1, 1, 1.5], "source": "estimate-photo"},
+    {"id": "FILTER", "kind": "filters", "at": [-2.05, 5.81, 1.79], "size": [0.7, 0.26, 0.45], "source": "estimate-photo"},
+    {"id": "ALARM", "kind": "fire-alarm", "at": [-3.15, 5.91, 1.3], "size": [0.46, 0.18, 0.42], "source": "estimate-photo"},
+    {"id": "SWGR", "kind": "cabinet", "at": [-4.6, 2.4, 1.08], "size": [0.8, 1.2, 2.16], "source": "estimate-photo"},
+    {"id": "PANEL-1", "kind": "panel", "at": [-4.8, 1, 1.1], "size": [0.4, 0.92, 2.2], "source": "estimate-photo"},
+    {"id": "PANEL-2", "kind": "panel", "at": [-4.8, 0, 1.1], "size": [0.4, 0.92, 2.2], "source": "estimate-photo"},
+    {"id": "PANEL-3", "kind": "panel", "at": [-4.8, -1, 1.1], "size": [0.4, 0.92, 2.2], "source": "estimate-photo"},
+    {"id": "PANEL-4", "kind": "panel", "at": [-4.8, -2, 1.1], "size": [0.4, 0.92, 2.2], "source": "estimate-photo"}
+  ]
+}

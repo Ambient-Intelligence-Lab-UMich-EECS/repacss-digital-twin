@@ -71,7 +71,7 @@ def guide_marks(obj, material):
 
 def import_part(part, materials):
     # Read the binary STL directly to retain solid order and metre coordinates.
-    points, faces = read_stl(CAD / (part["id"] + ".stl"))
+    points, faces = read_stl(CAD / (part["id"] + ".stl"), part["stl_sha256"])
     if len(faces) != sum(part["triangles"]):
         raise ValueError(f"Stale STL for {part['id']}")
     mesh = bpy.data.meshes.new(part["id"] + "_surface")

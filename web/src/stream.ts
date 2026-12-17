@@ -1,4 +1,5 @@
-import spec from '../../contract/parts.json'
+import spec from '../../contract/parts.json' with { type: 'json' }
+import { coolers, racks, layout, type Facility } from './layout.ts'
 
 export type State = {
   t: number
@@ -7,13 +8,20 @@ export type State = {
   source: 'mujoco' | 'replay'
 }
 export type Link = 'Connecting' | 'Live' | 'Replay' | 'Local replay' | 'Offline'
-export const params = new URLSearchParams(location.search)
+export const params = new URLSearchParams(globalThis.location?.search)
 export const maxAngle = spec.joints[0].limits[1]
+const ids = spec.parts.map(p => p.id)
 
-function decode(line: string): State {
+export function decode(line: string): State {
   const state = JSON.parse(line) as State
   if (!Number.isFinite(state.t) || !Array.isArray(state.contacts) ||
-      !['mujoco', 'replay'].includes(state.source)) throw Error('Invalid state')
+      !['mujoco', 'replay'].includes(state.source) || !state.joints ||
+      Object.keys(state.joints).length !== spec.joints.length) throw Error('Invalid state')
+  for (const contact of state.contacts) {
+    if (!contact || Object.keys(contact).length !== 2 || !Number.isFinite(contact.depth) || contact.depth < 0 ||
+        !Array.isArray(contact.parts) || contact.parts.length !== 2 || contact.parts[0] === contact.parts[1] ||
+        !contact.parts.every(p => ids.includes(p))) throw Error('Invalid contact')
+  }
   for (const { field, limits } of spec.joints) {
     const value = state.joints[field as keyof State['joints']]
     if (!Number.isFinite(value) || value < limits[0] - 1e-7 || value > limits[1] + 1e-7) {
@@ -27,92 +35,125 @@ function decode(line: string): State {
   return state
 }
 
-export function connect(frame: (state: State) => void, status: (link: Link) => void,
-  problem: (message: string) => void) {
+export function decodeFacility(line: string): Facility {
+  const f = JSON.parse(line) as Facility
+  if (!Number.isFinite(f.t) || !['simulated', 'replay'].includes(f.source) ||
+      !(f.target === null || (Number.isFinite(f.target) && f.target >= 0 && f.target <= maxAngle)) ||
+      ![f.site.solarKW, f.site.windKW].every(Number.isFinite) ||
+      layout.pod.doors.some(d => typeof f.doors[d.id] !== 'boolean')) throw Error('Invalid facility frame')
+  for (const { id } of racks) {
+    const r = f.racks[id]
+    if (!r || ![r.inletC, r.outletC, r.powerKW, r.utilisation].every(Number.isFinite) ||
+        r.utilisation < 0 || r.utilisation > 1 || typeof r.doorOpen !== 'boolean') throw Error('Invalid rack ' + id)
+  }
+  for (const { id } of coolers) {
+    const c = f.coolers[id]
+    if (!c || ![c.supplyC, c.returnC].every(Number.isFinite)) throw Error('Invalid cooler ' + id)
+  }
+  return f
+}
+
+type Sample = { t: number; source: string }
+type Channel<S> = { stream: string; replay: string; hz: number; offset: number; parse: (line: string) => S }
+export const facilityChannel = { stream: '/ws/facility', replay: 'facility.jsonl', hz: 5, offset: 0, parse: decodeFacility }
+
+export function subscribe<S extends Sample>(channel: Channel<S>, frame: (state: S) => void,
+  status: (link: Link) => void, problem: (message: string) => void) {
   let socket: WebSocket | undefined
   let stopped = false
+  let offline = false
   let timer = 0
-  let live = false
-  let pending: number | undefined
-  let sending = false
+  let timeout = 0
 
   async function replay() {
-    const response = await fetch('/assets/replay.jsonl')
-    if (!response.ok) throw Error('Cannot load the replay')
-    const frames = (await response.text()).trim().split('\n').map(decode)
-    if (frames.some((f, i) => Math.abs(f.t - (i + 1) / spec.solver.stream_hz) > 1e-8)) {
+    const response = await fetch('/assets/' + channel.replay)
+    if (!response.ok) throw Error('Cannot load ' + channel.replay)
+    const frames = (await response.text()).trim().split('\n').map(channel.parse)
+    if (frames.some((f, i) => Math.abs(f.t - (i + channel.offset) / channel.hz) > 1e-8)) {
       throw Error('Invalid replay timing')
     }
     if (stopped) return
+    if (!offline) return
     status('Local replay')
     const start = performance.now()
     const tick = () => {
-      const index = Math.floor((performance.now() - start) * spec.solver.stream_hz / 1000)
+      if (!offline) return window.clearInterval(timer)
+      const index = Math.floor((performance.now() - start) * channel.hz / 1000)
       frame({ ...frames[index % frames.length], source: 'replay' })
     }
     tick()
-    timer = window.setInterval(tick, 1000 / spec.solver.stream_hz)
+    timer = window.setInterval(tick, 1000 / channel.hz)
   }
-
   function local() {
-    live = false
-    if (!stopped) replay().catch(error => {
-      status('Offline')
-      problem(String(error))
-    })
+    if (stopped || offline) return
+    offline = true
+    window.clearTimeout(timeout)
+    status('Offline')
+    // Keep the socket open: when live frames arrive again, leave replay mode.
+    replay().catch(error => problem(String(error)))
   }
-
+  function arm() {
+    window.clearTimeout(timeout)
+    timeout = window.setTimeout(local, 5000)
+  }
   if (params.get('mode') === 'replay' || document.documentElement.hasAttribute('data-replay')) {
     local()
   } else {
-    const url = new URL('/ws/state', location.href)
+    const url = new URL(channel.stream, location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     socket = new WebSocket(url)
-    const timeout = window.setTimeout(() => socket?.close(), 5000)
+    arm()
     socket.onmessage = event => {
-      window.clearTimeout(timeout)
+      if (stopped) return
       try {
-        const state = decode(event.data)
-        live = state.source === 'mujoco'
-        status(live ? 'Live' : 'Replay')
+        const state = channel.parse(event.data)
+        if (offline && socket?.readyState === WebSocket.OPEN) {
+          offline = false
+          window.clearInterval(timer)
+        }
+        arm()
+        status(state.source === 'replay' ? 'Replay' : 'Live')
         frame(state)
       } catch (error) {
         problem(String(error))
-        socket?.close()
+        local()
       }
     }
-    socket.onclose = () => {
-      window.clearTimeout(timeout)
-      local()
-    }
+    socket.onclose = local
   }
+  return () => {
+    stopped = true
+    window.clearTimeout(timeout)
+    window.clearInterval(timer)
+    socket?.close()
+  }
+}
 
+// Keep only the latest value while a POST is in flight, including on a failed request.
+export function commands(live: () => boolean, problem: (message: string) => void) {
+  let pending: number | undefined
+  let sending = false
   return {
+    busy: () => sending,
     async command(target: number) {
-      if (!live) return
+      if (!live()) return
       pending = target
       if (sending) return
       sending = true
       try {
-        while (pending !== undefined && live && !stopped) {
+        while (pending !== undefined && live()) {
           const value = pending
           pending = undefined
-          const response = await fetch('/cmd', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ target: value }),
-          })
-          if (!response.ok) throw Error('Command failed')
+          try {
+            const response = await fetch('/cmd', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ target: value }), signal: AbortSignal.timeout(2500),
+            })
+            if (!response.ok) throw Error('Command failed')
+            problem('')
+          } catch (error) { problem(String(error)) }
         }
-      } catch (error) {
-        problem(String(error))
-      } finally {
-        sending = false
-      }
-    },
-    close() {
-      stopped = true
-      window.clearInterval(timer)
-      socket?.close()
+      } finally { sending = false }
     },
   }
 }

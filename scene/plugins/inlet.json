@@ -1,0 +1,10 @@
+{
+  "id": "TEMP-1",
+  "type": "sensor",
+  "label": "Aisle temperature strip",
+  "mount": "CEILING-2",
+  "metric": "inletC",
+  "racks": ["R-A04", "R-A05", "R-A06", "R-B04", "R-B05", "R-B06"],
+  "pitch": 0.16,
+  "source": "estimate-photo"
+}

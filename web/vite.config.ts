@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
@@ -9,9 +9,20 @@ const proxy = {
   '/ws': { target: api, ws: true },
   '/cmd': api,
   '/health': api,
+  '/api': api,
 }
 const contract = readFileSync(resolve('../contract/parts.json'))
-const assets = ['gripper.opt.glb', 'replay.jsonl']
+const layout = readFileSync(resolve('../scene/layout.json'))
+const plugins = readdirSync('../scene/plugins').filter(p => p.endsWith('.json')).sort()
+  .map(p => JSON.parse(readFileSync('../scene/plugins/' + p, 'utf8')))
+const assets = new Set(['hall.opt.glb', 'facility.jsonl'])
+for (const plugin of plugins) {
+  if (plugin.type !== 'robot') continue
+  for (const path of [plugin.asset, plugin.replay]) {
+    if (!/^[a-z0-9_-]+[.a-z0-9_-]*$/i.test(path)) throw Error('Use a local artifact filename')
+    assets.add(path)
+  }
+}
 const licenses = ['react', 'react-dom', 'scheduler', 'three', 'three-mesh-bvh',
   'meshoptimizer', 'ktx-parse', '@dimforge/rapier3d-compat']
 
@@ -34,7 +45,11 @@ export default defineConfig({
       this.emitFile({ type: 'asset', fileName: 'LICENSES.md', source: readFileSync('../LICENSES.md') })
     },
   }],
-  define: { __CONTRACT_SHA__: JSON.stringify(createHash('sha256').update(contract).digest('hex')) },
+  define: {
+    __CONTRACT_SHA__: JSON.stringify(createHash('sha256').update(contract).digest('hex')),
+    __LAYOUT_SHA__: JSON.stringify(createHash('sha256').update(layout).digest('hex')),
+    __PLUGINS__: JSON.stringify(plugins),
+  },
   build: { copyPublicDir: false },
   server: { proxy },
   preview: { proxy },

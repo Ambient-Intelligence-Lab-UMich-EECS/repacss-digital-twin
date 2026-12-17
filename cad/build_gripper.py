@@ -1,7 +1,7 @@
 """Run with FreeCADCmd. STEP is in mm. All other outputs use SI units."""
 
+import hashlib
 import json
-import struct
 import sys
 from pathlib import Path
 
@@ -10,6 +10,7 @@ import Part
 
 script = Path(globals().get("__file__", "cad/build_gripper.py"))
 sys.path.insert(0, str(script.resolve().parents[1]))
+from cad.stl import write_stl
 from contract import CAD, CAD_FILE, check_inertia, load, signature
 
 MM = 1000.0
@@ -43,23 +44,6 @@ def properties(solids, density):
     return {"mass": mass, "com": com, "inertia": inertia}
 
 
-def write_stl(path, solids):
-    # Keep triangle order so Blender can restore each solid's finish.
-    meshes = [s.tessellate(0.03) for s in solids]
-    counts = [len(faces) for _, faces in meshes]
-    with path.open("wb") as out:
-        out.write(struct.pack("<80sI", b"Local coordinates, metres, Z-up", sum(counts)))
-        for vertices, faces in meshes:
-            for face in faces:
-                a, b, c = (vertices[i] for i in face)
-                normal = (b - a).cross(c - a)
-                if normal.Length:
-                    normal.normalize()
-                coords = [value / MM for point in (a, b, c) for value in point]
-                out.write(struct.pack("<12fH", *normal, *coords, 0))
-    return counts
-
-
 def build():
     spec = load()
     CAD.mkdir(parents=True, exist_ok=True)
@@ -72,6 +56,7 @@ def build():
         Part.makeCompound(solids).exportStep(str(CAD / f"{name}.step"))
         counts = write_stl(CAD / f"{name}.stl", solids)
         result = {"id": name, "triangles": counts, **properties(solids, part["density"])}
+        result["stl_sha256"] = hashlib.sha256((CAD / f"{name}.stl").read_bytes()).hexdigest()
         check_inertia(result)
         data["parts"].append(result)
         print(f"{name}: {result['mass']:.6f} kg, {sum(counts)} triangles")

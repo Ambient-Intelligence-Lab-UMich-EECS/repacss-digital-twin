@@ -1,9 +1,9 @@
 import RAPIER from '@dimforge/rapier3d-compat'
-import { BoxGeometry, Mesh, MeshStandardMaterial, type Object3D, type Scene } from 'three/webgpu'
-import spec from '../../contract/parts.json'
+import { BoxGeometry, Mesh, MeshStandardMaterial, type Object3D } from 'three/webgpu'
+import spec from '../../contract/parts.json' with { type: 'json' }
 
 // Keep this world separate from the server. The two slides follow its poses.
-export async function makeDrop(scene: Scene, nodes: Map<string, Object3D>, seed: number) {
+export async function makeDrop(scene: Object3D, nodes: Map<string, Object3D>, seed: number) {
   await RAPIER.init()
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
   world.timestep = 1 / 120
@@ -18,19 +18,20 @@ export async function makeDrop(scene: Scene, nodes: Map<string, Object3D>, seed:
       .setTranslation(cx, cz, -cy), body)
     return { node, body, collider }
   })
-  const mesh = new Mesh(new BoxGeometry(0.064, 0.018, 0.024),
+  const mesh = new Mesh(new BoxGeometry(0.024, 0.018, 0.024),
     new MeshStandardMaterial({ color: 0x16a480, roughness: 0.4 }))
   mesh.castShadow = true
   mesh.visible = false
   scene.add(mesh)
   const block = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true))
-  const box = world.createCollider(RAPIER.ColliderDesc.cuboid(0.032, 0.009, 0.012), block)
+  const box = world.createCollider(RAPIER.ColliderDesc.cuboid(0.012, 0.009, 0.012), block)
   block.setEnabled(false)
   let elapsed = 0
   let contacts = 0
   return {
     drop() {
       const offset = ((seed * 16807 % 2147483647) / 2147483647 - 0.5) * 0.002
+      contacts = 0
       block.setEnabled(true)
       block.setTranslation({ x: offset, y: 0.162, z: fingers[0].node.position.z }, true)
       block.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true)
@@ -57,6 +58,8 @@ export async function makeDrop(scene: Scene, nodes: Map<string, Object3D>, seed:
       }
       return contacts
     },
+    positions: () => fingers.map(({ collider }) => collider.translation().x),
+    height: () => mesh.visible ? mesh.position.y : null,
     dispose() { world.free() },
   }
 }

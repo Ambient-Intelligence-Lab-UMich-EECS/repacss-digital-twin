@@ -1,7 +1,8 @@
 # Dependency licences
 
-The offline ZIP contains the web client, the GLB, the replay and licence
-texts. It has no server or build programs. The gripper uses local geometry.
+The offline ZIP contains the web client, both GLBs, both replays and licence
+texts. It has no server or build programs. The hall and gripper use local geometry. System fonts stay on the device.
+The reference photos and vendor logos are excluded.
 The table uses the identifiers in the installed packages and lockfiles.
 
 ## Web distribution
@@ -52,6 +53,9 @@ the client or the server. Keep their code and plug-ins out of the ZIP.
 | Blender | GPL-3.0-or-later |
 | usd-core | LicenseRef-TOST-1.0 |
 | @gltf-transform/core, extensions, functions, cli | MIT |
+| ktx2-encoder | MIT |
+| Basis Universal encoder WASM, sharp | Apache-2.0 |
+| @img/sharp-libvips-darwin-arm64 | LGPL-3.0-or-later |
 | Vite, @vitejs/plugin-react, oxlint | MIT |
 | TypeScript | Apache-2.0 |
 | pytest | MIT |
@@ -59,5 +63,6 @@ the client or the server. Keep their code and plug-ins out of the ZIP.
 | Playwright, opencv-python-headless | Apache-2.0 |
 
 The usd-core wheel names its licence `LicenseRef-TOST-1.0`. See its
-`LICENSE.txt` for the terms. The optional toktx encoder is an external
-build tool. The build does not distribute it.
+`LICENSE.txt` for the terms. The encoder runs at build time. See
+`web/node_modules/ktx2-encoder/THIRD_PARTY_NOTICES.md` for its component notices.
+The browser uses the local Three.js Basis Universal transcoder.

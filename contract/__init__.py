@@ -1,6 +1,7 @@
 """Shared contract reader. FreeCAD and Blender only need the standard library."""
 
 import hashlib
+import io
 import json
 import math
 import struct
@@ -58,14 +59,21 @@ def with_cad(spec, path=CAD_FILE, required=False):
     result = []
     for src, cad in zip(spec["parts"], data["parts"]):
         check_inertia(cad)
+        if required and path.resolve() == CAD_FILE.resolve() and not cad.get("stl_sha256"):
+            raise ValueError("Missing STL digest. Rebuild the CAD set.")
+        if "stl_sha256" in cad:
+            src = dict(src, stl_sha256=cad["stl_sha256"])
         result.append({**src, **{k: cad[k] for k in ("mass", "com", "inertia", "triangles")}})
     return result
 
 
-def read_stl(path):
+def read_stl(path, expected_sha256=None):
     """Read the binary, part-local metre STL that build_gripper writes."""
     points, faces, indices = [], [], {}
-    with path.open("rb") as f:
+    data = path.read_bytes()
+    if expected_sha256 is not None and hashlib.sha256(data).hexdigest() != expected_sha256:
+        raise ValueError(f"STL digest mismatch for {path.name}")
+    with io.BytesIO(data) as f:
         f.seek(80)
         count, = struct.unpack("<I", f.read(4))
         for _ in range(count):

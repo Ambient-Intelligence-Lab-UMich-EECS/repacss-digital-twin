@@ -6,8 +6,8 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 site = Path("web/dist")
-target = Path("build/deploy/gripper-offline.zip")
-for name in ("index.html", "assets/gripper.opt.glb", "assets/replay.jsonl", "LICENSES.md"):
+target = Path("build/deploy/repacss-offline.zip")
+for name in ("index.html", "assets/hall.opt.glb", "assets/facility.jsonl", "assets/gripper.opt.glb", "assets/replay.jsonl", "LICENSES.md"):
     if not (site / name).is_file():
         raise SystemExit(f"Missing {name}. Run make app.")
 target.parent.mkdir(parents=True, exist_ok=True)

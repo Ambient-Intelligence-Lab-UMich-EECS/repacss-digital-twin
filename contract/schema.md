@@ -17,8 +17,8 @@ roughness values. These are finishes. Use the part density in kg/m³ for
 all its solids. The fallback mass properties use sums of the same uniform
 solids. Inertia is about the centre of mass in kg m². Store the tensor as
 `xx yy zz xy xz yz`. CAD replaces mass, com and inertia as one set.
-`parts_cad.json` also gives the contract SHA-256, frame, and triangle count
-for each solid in STL order. Rebuild the CAD set if the contract changes.
+`parts_cad.json` also gives the contract SHA-256, frame, SHA-256 of each STL,
+and triangle count for each solid in STL order. Rebuild the CAD set if the contract changes.
 
 A target is a crank angle from 0 to 1.6 rad. Both slides have positive travel.
 Multiply travel by the signed joint axis. Travel is r × (1 − cos θ).

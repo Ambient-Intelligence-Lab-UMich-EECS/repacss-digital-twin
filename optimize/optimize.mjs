@@ -1,6 +1,6 @@
 // Use the web lockfile for the tools and the client.
 import { createHash } from 'node:crypto'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { textures, verifyTextures } from './textures.mjs'
 import { createRequire } from 'node:module'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -9,7 +9,7 @@ import { resolve } from 'node:path'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const require = createRequire(new URL('../web/package.json', import.meta.url))
 const { Document, NodeIO, Logger } = require('@gltf-transform/core')
-const { ALL_EXTENSIONS, EXTMeshoptCompression, KHRTextureBasisu } = require('@gltf-transform/extensions')
+const { ALL_EXTENSIONS, EXTMeshoptCompression } = require('@gltf-transform/extensions')
 const { dedup, weld, simplify, reorder, getBounds } = require('@gltf-transform/functions')
 const { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } = await import(require.resolve('meshoptimizer'))
 const bytes = readFileSync(resolve(root, 'contract/parts.json'))
@@ -55,6 +55,31 @@ async function preview() {
   return doc
 }
 
+function rubberPad(node, part) {
+  const pads = node.getMesh().listPrimitives().filter(p => p.getMaterial()?.getName() === 'rubber')
+  if (pads.length !== 1) throw Error('Missing rubber pad: ' + part.id)
+  const pad = pads[0]
+  const positions = pad.getAttribute('POSITION')
+  const matrix = node.getWorldMatrix()
+  const min = [Infinity, Infinity, Infinity]
+  const max = [-Infinity, -Infinity, -Infinity]
+  const indices = pad.getIndices()
+  for (let i = 0; i < (indices || positions).getCount(); i++) {
+    const [x, y, z] = positions.getElement(indices ? indices.getScalar(i) : i, [])
+    for (let j = 0; j < 3; j++) {
+      const v = matrix[j]*x + matrix[j+4]*y + matrix[j+8]*z + matrix[j+12]
+      min[j] = Math.min(min[j], v)
+      max[j] = Math.max(max[j], v)
+    }
+  }
+  const solid = part.solids.find(s => s.material === 'rubber')
+  const center = yUp(solid.center.map((v, i) => v + part.origin[i]))
+  const half = yUp(solid.size).map(v => Math.abs(v) / 2)
+  if (center.some((v, i) => !(Math.abs(min[i] - v + half[i]) < 0.0002 &&
+      Math.abs(max[i] - v - half[i]) < 0.0002))) throw Error('Misaligned rubber pad: ' + part.id)
+  return { min, max }
+}
+
 function inspect(doc) {
   const nodes = doc.getRoot().listNodes()
   if (nodes.length !== spec.parts.length) throw Error('Unexpected GLB node count')
@@ -67,28 +92,9 @@ function inspect(doc) {
       throw Error('Invalid or stale GLB node: ' + part.id)
     }
     result[part.id] = { ...getBounds(node), origin: node.getWorldTranslation(), extras }
+    if (part.id.startsWith('finger_')) result[part.id].pad = rubberPad(node, part)
   }
   return result
-}
-
-function textures(doc) {
-  const images = doc.getRoot().listTextures()
-  const probe = spawnSync('toktx', ['--version'])
-  if (probe.error?.code === 'ENOENT') return 'toktx is absent. Keep PNG/WebP images.'
-  if (probe.error) throw probe.error
-  if (!images.length) return 'No images in this asset.'
-  // The Blender asset uses a linear PNG occlusion atlas.
-  for (const [index, image] of images.entries()) {
-    if (image.getMimeType() !== 'image/png') throw Error('Expected the Blender AO PNG')
-    const input = resolve(output, 'ao-' + index + '.png')
-    const dest = resolve(output, 'ao-' + index + '.ktx2')
-    writeFileSync(input, image.getImage())
-    execFileSync('toktx', ['--t2', '--encode', 'uastc', '--genmipmap', '--assign_oetf', 'linear',
-      '--assign_primaries', 'none', dest, input], { stdio: 'inherit' })
-    image.setImage(readFileSync(dest)).setMimeType('image/ktx2')
-  }
-  doc.createExtension(KHRTextureBasisu).setRequired(true)
-  return 'KTX2 UASTC'
 }
 
 async function optimize(usePreview) {
@@ -102,9 +108,11 @@ async function optimize(usePreview) {
   }), reorder({ encoder: MeshoptEncoder, target: 'size' }))
   // Keep float positions. Quantizing them with the meshopt() preset rebases joint pivots.
   doc.createExtension(EXTMeshoptCompression).setRequired(true)
-  const texture = textures(doc)
+  const texture = usePreview ? "Untextured contract preview" : await textures(doc)
   const encoded = await io.writeBinary(doc)
-  const decoded = inspect(await io.readBinary(encoded))
+  const asset = await io.readBinary(encoded)
+  if (!usePreview) verifyTextures(asset)
+  const decoded = inspect(asset)
   if (encoded.length >= 5_000_000) throw Error('GLB exceeds the 5 MB budget')
   for (const folder of ['artifacts', 'web/public/assets']) {
     mkdirSync(resolve(root, folder), { recursive: true })
@@ -117,7 +125,9 @@ async function optimize(usePreview) {
 }
 
 if (process.argv[2] === '--inspect') {
-  console.log(JSON.stringify(inspect(await io.read(process.argv[3]))))
+  const doc = await io.read(process.argv[3])
+  if (process.argv.includes('--production')) verifyTextures(doc)
+  console.log(JSON.stringify(inspect(doc)))
 } else {
   await optimize(process.argv[2] === '--preview')
 }

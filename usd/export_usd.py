@@ -35,7 +35,7 @@ def write_body(stage, part, spec, cad):
     rigid.CreateKinematicEnabledAttr(part["id"] == "base")
     mass_properties(prim, part)
 
-    vertices, faces = read_stl(cad / (part["id"] + ".stl"))
+    vertices, faces = read_stl(cad / (part["id"] + ".stl"), part.get("stl_sha256"))
     if len(faces) != sum(part["triangles"]):
         raise ValueError(f"Triangle count mismatch at {path}")
     mesh = UsdGeom.Mesh.Define(stage, path + "/Mesh")

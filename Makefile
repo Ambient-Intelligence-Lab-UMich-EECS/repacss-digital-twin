@@ -1,17 +1,23 @@
+export PYTHONUTF8 := 1
+export LC_ALL := en_US.UTF-8
+export LANG := en_US.UTF-8
+
 PYTHON ?= .venv/bin/python
 FREECAD ?= $(shell command -v FreeCADCmd || command -v freecadcmd || printf '%s' '/Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd')
 BLENDER ?= $(shell command -v blender || printf '%s' '/Applications/Blender.app/Contents/MacOS/Blender')
 
-.PHONY: all artifacts app test acceptance deploy
+.PHONY: all artifacts app gripper-artifacts hall-artifacts hall-app test acceptance deploy
 .NOTPARALLEL:
 
-all: artifacts app
+all: hall-artifacts hall-app
 
-artifacts:
+artifacts: hall-artifacts
+
+gripper-artifacts:
 	@command -v "$(FREECAD)" >/dev/null || { echo "FreeCADCmd is missing. Set FREECAD or use make app."; exit 1; }
 	@command -v "$(BLENDER)" >/dev/null || { echo "Blender is missing. Set BLENDER or use make app."; exit 1; }
 	@mkdir -p build/cad build/asset
-	@touch build/cad/start
+	@touch build/cad/start; sleep 1
 	"$(FREECAD)" cad/build_gripper.py
 	@test build/cad/parts_cad.json -nt build/cad/start || { echo "FreeCAD did not write new part data."; exit 1; }
 	"$(BLENDER)" -b --python-exit-code 1 -P asset/build_asset.py
@@ -20,9 +26,24 @@ artifacts:
 	node optimize/optimize.mjs
 	$(PYTHON) usd/export_usd.py
 
-app:
+hall-artifacts: gripper-artifacts
+	@mkdir -p build/cad/hall build/asset
+	@touch build/cad/hall/start; sleep 1
+	"$(FREECAD)" cad/build_hall.py
+	@test build/cad/hall/parts.json -nt build/cad/hall/start || { echo "Missing new hall CAD data."; exit 1; }
+	"$(BLENDER)" -b --python-exit-code 1 -P asset/build_hall.py
+	@test build/asset/hall.glb -nt build/cad/hall/start && test build/asset/hall_render.png -nt build/cad/hall/start
+	node optimize/hall.mjs
+	$(PYTHON) usd/export_hall_usd.py
+	$(PYTHON) -m server.facility
+
+app: hall-app
+
+hall-app:
 	@test -s artifacts/gripper.opt.glb && test -s artifacts/replay.jsonl || { echo "Missing saved assets. Run make artifacts."; exit 1; }
-	node optimize/optimize.mjs --inspect artifacts/gripper.opt.glb > /dev/null
+	node optimize/optimize.mjs --inspect artifacts/gripper.opt.glb --production > /dev/null
+	node optimize/hall.mjs --inspect artifacts/hall.opt.glb > /dev/null
+	$(PYTHON) -c "from server.facility import check_recording; check_recording()"
 	$(PYTHON) -c "from sim import read_replay; from contract import ROOT; read_replay(ROOT / 'artifacts/replay.jsonl')"
 	cd web && npm run build
 

@@ -1,98 +1,134 @@
 import * as T from 'three/webgpu'
-import { color, mix, normalWorld } from 'three/tsl'
+import { color, mix, uniform } from 'three/tsl'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
 import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh'
-import spec from '../../contract/parts.json'
-import { makeDrop } from './drop'
-import { connect, params, type Link, type State } from './stream'
+import { layout, racks, fraction, type Facility, type Metric, type View } from './layout'
+import { addRobot, plugins, robots, sensors, strip } from './plugins'
+import { makeWalker } from './navigation'
+import { commands, facilityChannel, params, subscribe, type Link, type State } from './stream'
 
-declare const __CONTRACT_SHA__: string
-
+declare const __LAYOUT_SHA__: string
 export type Twin = {
   ready: boolean
   backend: 'WebGPU' | 'WebGL2' | 'Starting'
   lastState: State | null
+  lastFacility: Facility | null
+  link: Link
+  robotLink: Link
   fps: number
   opening: number
   browserContacts: number
+  colliderX: number[]
+  blockHeight: number | null
   asset: string
-  hovered: string
   seed: number
+  target: number | null
+  view: View
+  selected: string
+  player: { x: number; y: number; heading: number }
+  metric: Metric | null
+  overlay: Record<string, number>
+  hovered: string
+  locked: boolean
+  textures: { hall: boolean; robot: boolean }
+  focus: string
 }
 declare global {
   interface Window { __twin: Twin }
 }
-
 export const initial: Twin = {
-  ready: false, backend: 'Starting', lastState: null, fps: 0, opening: 0,
-  browserContacts: 0, asset: '', hovered: '', seed: Number(params.get('seed') || 37),
+  ready: false, backend: 'Starting', lastState: null, lastFacility: null, fps: 0, opening: 0,
+  link: 'Connecting', robotLink: 'Connecting', asset: '', seed: Number(params.get('seed') || 37),
+  browserContacts: 0, colliderX: [], blockHeight: null, target: null, hovered: '', locked: false,
+  view: 'orbit', selected: racks[0].id, player: { x: 0, y: -2.6, heading: 0 }, metric: null,
+  overlay: {}, textures: { hall: false, robot: false }, focus: '',
 }
 
-function studio(scene: T.Scene) {
-  scene.background = new T.Color(0xe6ecef)
-  const key = new T.DirectionalLight(0xfff7e7, 3.1)
-  key.position.set(-0.16, 0.32, 0.17)
+const point = ([x, y, z]: number[]) => new T.Vector3(x, z, -y)
+const photo = params.get('camera') === 'IMG_7624'
+const speed = 1.75
+
+function lighting(scene: T.Scene, renderer: T.WebGPURenderer) {
+  scene.background = new T.Color(0x171e23)
+  const env = new RoomEnvironment()
+  const pmrem = new T.PMREMGenerator(renderer)
+  const reflection = pmrem.fromScene(env)
+  scene.environment = reflection.texture
+  scene.environmentIntensity = .62
+  pmrem.dispose()
+  env.dispose()
+  const key = new T.DirectionalLight(0xfff8e8, 1.9)
+  key.position.set(3, 8, 4)
   key.castShadow = true
-  Object.assign(key.shadow.camera, {
-    left: -0.19, right: 0.19, top: 0.19, bottom: -0.19, near: 0.02, far: 1,
-  })
+  Object.assign(key.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: .2, far: 24 })
   key.shadow.camera.updateProjectionMatrix()
-  key.shadow.mapSize.set(1024, 1024)
-  key.shadow.bias = -0.0003
-  key.shadow.normalBias = 0.0002
-  const rim = new T.DirectionalLight(0xbad9ff, 2.1)
-  rim.position.set(0.1, 0.15, -0.12)
-  const floor = new T.Mesh(new T.PlaneGeometry(3, 3),
-    new T.MeshStandardMaterial({ color: 0xbfcbd0, roughness: 1 }))
-  floor.rotation.x = -Math.PI / 2
-  floor.position.y = -0.0002
-  floor.receiveShadow = true
-  const grid = new T.GridHelper(1, 50, 0x718891, 0x91a6af)
-  grid.material.transparent = true
-  grid.material.opacity = 0.35
-  grid.position.y = -0.0001
-  scene.add(key, rim, new T.HemisphereLight(0xffffff, 0xb7c7ce, 1.75), floor, grid)
-}
-
-function parts(group: T.Group) {
-  const nodes = new Map<string, T.Object3D>()
-  const meshes: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial | T.MeshStandardNodeMaterial>[] = []
-  for (const part of spec.parts) {
-    const node = group.getObjectByName(part.glb)
-    const [x, y, z] = part.origin
-    if (!node || node.userData.id !== part.id || node.userData.contract_sha256 !== __CONTRACT_SHA__ ||
-        node.position.distanceTo(new T.Vector3(x, z, -y)) > 1e-6) {
-      throw Error('Check the GLB mapping and pivot for ' + part.id)
-    }
-    nodes.set(part.id, node)
-    node.traverse(child => {
-      if (!(child instanceof T.Mesh)) return
-      const base = child.material as T.MeshStandardMaterial
-      if (part.id === 'crank' && base.name === 'amber') {
-        const mat = new T.MeshStandardNodeMaterial()
-        mat.colorNode = mix(color(0xe96810), color(0xffa829), normalWorld.y.mul(0.5).add(0.5))
-        mat.roughness = base.roughness
-        mat.metalness = base.metalness
-        mat.aoMap = base.aoMap
-        child.material = mat
-      } else {
-        child.material = base.clone()
-      }
-      child.castShadow = child.receiveShadow = true
-      child.geometry.boundsTree = new MeshBVH(child.geometry)
-      child.raycast = acceleratedRaycast
-      child.userData.part = part.display
-      meshes.push(child)
-    })
+  key.shadow.mapSize.set(2048, 2048)
+  key.shadow.normalBias = .003
+  key.shadow.bias = -.00015
+  scene.add(key, new T.HemisphereLight(0xeef6ff, 0xc4bba6, 1.05))
+  for (const z of [-2, 0, 2]) {
+    const led = new T.PointLight(0xf7faff, 3.2, 3.4, 1.65)
+    led.position.set(0, 2.06, z)
+    scene.add(led)
   }
-  return { nodes, meshes }
+  return reflection
 }
 
-export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => void,
-  status: (link: Link) => void, problem: (message: string) => void) {
-  const info = window.__twin = { ...initial } as Twin
+function overlays(scene: T.Scene) {
+  const { width, depth, height } = layout.rack
+  const geometry = new T.BoxGeometry(depth+.01, height+.012, width-.006)
+  geometry.boundsTree = new MeshBVH(geometry)
+  const outline = new T.LineSegments(new T.EdgesGeometry(geometry), new T.LineBasicMaterial({ color: 0x56ffda }))
+  outline.scale.setScalar(1.006)
+  scene.add(outline)
+  const surfaces = racks.map(rack => {
+    const level = uniform(0)
+    const material = new T.MeshBasicNodeMaterial()
+    material.colorNode = mix(color(0x34669c), color(0xff9f49), level)
+    material.transparent = true
+    material.opacity = .62
+    material.depthWrite = false
+    material.toneMapped = false
+    const box = new T.Mesh(geometry, material)
+    box.position.copy(point(rack.at))
+    box.position.y = height/2
+    box.userData.id = rack.id
+    box.raycast = acceleratedRaycast
+    box.updateMatrixWorld()
+    scene.add(box)
+    return { box, level }
+  })
+  const ray = new T.Raycaster()
+  ray.firstHitOnly = true
+  const targets = surfaces.map(s => s.box)
+  return {
+    pick(camera: T.Camera, cursor: T.Vector2): string {
+      ray.setFromCamera(cursor, camera)
+      return ray.intersectObjects(targets, false)[0]?.object.userData.id || ''
+    },
+    apply(info: Twin) {
+      const values: Record<string, number> = {}
+      for (const { box, level } of surfaces) {
+        const id = box.userData.id
+        if (id === info.selected) outline.position.copy(box.position)
+        box.visible = !!info.metric && info.view !== 'robot' && !photo
+        if (info.metric && info.lastFacility) {
+          level.value = fraction(info.lastFacility.racks[id], info.metric)
+          values[id] = level.value
+        }
+      }
+      outline.visible = !photo && info.view !== 'robot'
+      info.overlay = values
+    },
+  }
+}
+
+export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => void, problem: (text: string) => void) {
+  const info: Twin = window.__twin = { ...initial, textures: { hall: false, robot: false } }
   const renderer = new T.WebGPURenderer({
     canvas, antialias: true, forceWebGL: params.get('renderer') === 'webgl2',
   })
@@ -100,117 +136,260 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   if ('isWebGPUBackend' in renderer.backend) info.backend = 'WebGPU'
   else if ('isWebGLBackend' in renderer.backend) info.backend = 'WebGL2'
   else throw Error('Unknown renderer backend')
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
   renderer.shadowMap.enabled = true
   renderer.toneMapping = T.ACESFilmicToneMapping
   const scene = new T.Scene()
-  studio(scene)
-  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.001, 3)
-  camera.position.set(0.165, 0.259, 0.33)
-  camera.lookAt(0, 0.044, 0)
-  function resize() {
-    const width = canvas.clientWidth
-    const height = Math.max(1, canvas.clientHeight)
-    const aspect = width / height
-    const half = Math.max(0.092, 0.119 / aspect)
-    camera.left = -half * aspect
-    camera.right = half * aspect
-    camera.top = half
-    camera.bottom = -half
-    camera.updateProjectionMatrix()
-    renderer.setSize(width, height, false)
-  }
-  resize()
+  const reflection = lighting(scene, renderer)
+  const perspective = new T.PerspectiveCamera(45, 1, .012, 55)
+  const plan = new T.OrthographicCamera(-5, 5, 6, -6, .1, 40)
+  plan.up.set(0, 0, -1)
+  plan.position.set(0, 16, 0)
+  plan.lookAt(0, 0, 0)
+  const orbit = new OrbitControls(perspective, canvas)
+  orbit.maxPolarAngle = Math.PI * .49
+  orbit.minDistance = .35
+  orbit.maxDistance = 22
+  orbit.enableDamping = true
   const ktx2 = new KTX2Loader().detectSupport(renderer)
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2)
-  const model = await loader.loadAsync('/assets/gripper.opt.glb')
-  const { nodes, meshes } = parts(model.scene)
-  scene.add(model.scene)
-  info.asset = nodes.get('base')!.userData.source
-  const local = await makeDrop(scene, nodes, info.seed)
+  const [model, walker] = await Promise.all([loader.loadAsync('/assets/hall.opt.glb'), makeWalker(plugins)])
+  const hall = model.scene
+  if (hall.userData.layout_sha256 !== __LAYOUT_SHA__) throw Error('Rebuild the hall after a layout change')
+  info.asset = hall.userData.source
+  scene.add(hall)
+  const layers: T.Object3D[] = []
+  const doors: { node: T.Object3D; origin: T.Vector3; rotation: T.Quaternion; progress: number }[] = []
+  hall.traverse(obj => {
+    const { layer } = obj.userData
+    if (layer === 'shell' || layer === 'overhead') layers.push(obj)
+    if (layer === 'sliding' || layer === 'hinged') {
+      doors.push({ node: obj, origin: obj.position.clone(), rotation: obj.quaternion.clone(), progress: 0 })
+    }
+    if (!(obj instanceof T.Mesh)) return
+    const mat = obj.material as T.MeshStandardMaterial
+    if (mat.name.startsWith('concrete')) info.textures.hall = !!mat.map && !!mat.normalMap
+    if (mat.name === 'smoke') mat.depthWrite = false
+    obj.castShadow = !['tile', 'white', 'smoke', 'panel', 'mesh'].includes(mat.name) &&
+      !mat.name.startsWith('white') && obj.parent?.userData.layer !== 'shell'
+    obj.receiveShadow = true
+  })
+  if (!info.textures.hall) throw Error('KTX2 floor textures did not load')
+  const heat = overlays(scene)
+  const strips = sensors.map(sensor => strip(scene, sensor))
+  const carts = await Promise.all(robots.map(r => addRobot(scene, loader, r, info.seed, problem)))
+  const hand = carts.find(c => c.hand)
+  info.textures.robot = !!hand?.hand?.ao
+  const queue = commands(() => info.robotLink === 'Live' && info.link === 'Live', problem)
+  const overrides: Record<string, boolean> = {}
+  const stop = subscribe(facilityChannel, state => {
+    info.lastFacility = state
+    if (!queue.busy()) info.target = state.target
+    for (const refresh of strips) refresh(state)
+    heat.apply(info)
+  }, value => { info.link = value }, problem)
+
+  function resize() {
+    const w = Math.max(1, canvas.clientWidth)
+    const h = Math.max(1, canvas.clientHeight)
+    const aspect = w/h
+    const half = Math.max(layout.room.size[1]/2+.3, (layout.room.size[0]/2+.3)/aspect)
+    Object.assign(plan, { left: -half*aspect, right: half*aspect, top: half, bottom: -half })
+    plan.updateProjectionMatrix()
+    perspective.aspect = aspect
+    perspective.updateProjectionMatrix()
+    renderer.setSize(w, h, false)
+  }
+  resize()
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
-  const ray = new T.Raycaster()
-  ray.firstHitOnly = true
-  const pointer = new T.Vector2()
-  let pointing = false
-  function move(event: PointerEvent) {
-    const rect = canvas.getBoundingClientRect()
-    pointer.set((event.clientX - rect.left) / rect.width * 2 - 1,
-      1 - (event.clientY - rect.top) / rect.height * 2)
-    pointing = true
+  const keys = new Set<string>()
+  let yaw = 0
+  let pitch = -.055
+  const cursor = new T.Vector2()
+  const down = new T.Vector2()
+  const camera = () => info.view === 'plan' ? plan : perspective
+  const publish = () => update({ ...info })
+  function view(value: View, focus = hand?.robot.id || '') {
+    keys.clear()
+    if (document.pointerLockElement === canvas) document.exitPointerLock()
+    info.view = value
+    info.focus = focus
+    info.hovered = ''
+    orbit.enabled = value === 'orbit'
+    for (const object of layers) {
+      object.visible = object.userData.layer === 'shell' ? value === 'walk' || value === 'robot' : value !== 'plan'
+    }
+    perspective.fov = photo ? layout.camera.verticalFov : value === 'walk' ? 74 : 45
+    if (value === 'orbit') {
+      orbit.target.set(0, 1, 0)
+      perspective.position.set(6.4, 5.7, 7.6)
+      orbit.update()
+    } else if (value === 'robot') {
+      const cart = carts.find(c => c.robot.id === focus)!
+      const base = cart.deck.getWorldPosition(new T.Vector3())
+      perspective.position.copy(base).add(new T.Vector3(.165, .259, .33))
+      perspective.lookAt(base.add(new T.Vector3(0, .044, 0)))
+    }
+    perspective.updateProjectionMatrix()
+    heat.apply(info)
+    publish()
   }
-  function leave() { pointing = false }
-  canvas.addEventListener('pointermove', move)
-  canvas.addEventListener('pointerleave', leave)
+  view(photo ? 'walk' : params.get('view') === 'robot' && hand ? 'robot' : 'orbit')
+  function select(id: string) {
+    info.selected = id
+    heat.apply(info)
+    publish()
+  }
+  function pick(event: PointerEvent) {
+    const rect = canvas.getBoundingClientRect()
+    if (document.pointerLockElement === canvas) cursor.set(0, 0)
+    else cursor.set((event.clientX-rect.left)/rect.width*2-1, 1-(event.clientY-rect.top)/rect.height*2)
+    return heat.pick(camera(), cursor)
+  }
+  function move(event: PointerEvent) {
+    if (info.view === 'robot') return
+    if (document.pointerLockElement === canvas) {
+      yaw -= event.movementX*.0022
+      pitch = T.MathUtils.clamp(pitch-event.movementY*.0022, -1.48, 1.48)
+    } else info.hovered = pick(event)
+  }
+  function press(event: PointerEvent) { down.set(event.clientX, event.clientY) }
+  function release(event: PointerEvent) {
+    if (event.button || info.view === 'robot' || down.distanceTo(new T.Vector2(event.clientX, event.clientY)) > 5) return
+    const id = pick(event)
+    if (id) select(id)
+    if (info.view === 'walk' && !document.pointerLockElement) {
+      Promise.resolve(canvas.requestPointerLock()).catch(() => problem('Mouse look needs pointer lock. Click the view to retry.'))
+    }
+  }
+  function keydown(event: KeyboardEvent) {
+    if (info.view !== 'walk' || (event.target instanceof HTMLInputElement)) return
+    keys.add(event.code)
+  }
+  const events = new AbortController()
+  const options = { signal: events.signal }
+  canvas.addEventListener('pointermove', move, options)
+  canvas.addEventListener('pointerdown', press, options)
+  canvas.addEventListener('pointerup', release, options)
+  canvas.addEventListener('pointerleave', () => { info.hovered = '' }, options)
+  window.addEventListener('keydown', keydown, options)
+  window.addEventListener('keyup', event => keys.delete(event.code), options)
+  window.addEventListener('blur', () => keys.clear(), options)
+  document.addEventListener('pointerlockchange', () => {
+    info.locked = document.pointerLockElement === canvas
+    keys.clear()
+  }, options)
 
-  const drives = spec.joints.map(joint => {
-    const node = nodes.get(joint.part)!
-    const [x, y, z] = joint.axis
-    return { joint, node, axis: new T.Vector3(x, z, -y), origin: node.position.clone() }
-  })
-  const left = new T.Box3()
-  const right = new T.Box3()
-  let next: State | null = null
-  const feed = connect(state => { next = state }, status, problem)
+  function walk(dt: number) {
+    if (photo) {
+      perspective.position.copy(point(layout.camera.eye))
+      perspective.lookAt(point(layout.camera.look))
+      return
+    }
+    const fwd = Number(keys.has('KeyW')) - Number(keys.has('KeyS'))
+    const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
+    const scale = speed*dt / Math.max(1, Math.hypot(fwd, strafe))
+    const p = fwd || strafe ? walker.move((strafe*Math.cos(yaw) - fwd*Math.sin(yaw))*scale,
+      -(fwd*Math.cos(yaw) + strafe*Math.sin(yaw))*scale) : walker.position()
+    perspective.position.set(p.x, 1.55, p.z)
+    perspective.rotation.set(pitch, yaw, 0, 'YXZ')
+    info.player = { x: p.x, y: -p.z, heading: -yaw }
+  }
+  function isOpen(id: string) {
+    const f = info.lastFacility
+    return overrides[id] ?? f?.doors[id] ?? f?.racks[id]?.doorOpen ?? false
+  }
+  const centre = new T.Vector3()
+  function animateDoors(dt: number) {
+    const clear: Record<string, boolean> = {}
+    for (const door of doors) {
+      const { node, origin, rotation } = door
+      const { parent, layer } = node.userData
+      const open = isOpen(parent)
+      const previous = door.progress
+      door.progress = T.MathUtils.clamp(door.progress+(open ? 1 : -1)*dt*1.9, 0, 1)
+      const k = T.MathUtils.smoothstep(door.progress, 0, 1)
+      if (layer === 'sliding') {
+        node.position.x = origin.x*(1+2*k)
+        clear[parent] = k > .96
+      } else if (previous !== door.progress) {
+        node.quaternion.copy(rotation)
+        node.rotateY(-k*1.23)
+        centre.set(0, 0, -layout.rack.width/2).applyQuaternion(node.quaternion).add(origin)
+        walker.hinge(parent, centre.x, centre.z, node.quaternion)
+      }
+    }
+    walker.doors(clear)
+  }
   let last = performance.now()
   let sample = last
-  let ui = 0
   let count = 0
+  let ui = 0
   let request = 0
   function draw(now: number) {
-    if (next) {
-      for (const { joint, node, axis, origin } of drives) {
-        const value = next.joints[joint.field as keyof State['joints']]
-        if (joint.type === 'hinge') node.quaternion.setFromAxisAngle(axis, value)
-        else node.position.copy(origin).addScaledVector(axis, value)
-      }
-      left.setFromObject(nodes.get('finger_left')!)
-      right.setFromObject(nodes.get('finger_right')!)
-      info.opening = right.min.x - left.max.x
-      info.lastState = next
-      next = null
-    }
-    info.browserContacts = local.step((now - last) / 1000)
+    const dt = Math.min(.1, (now-last)/1000)
     last = now
-    if (pointing || info.hovered) {
-      ray.setFromCamera(pointer, camera)
-      const name = pointing ? ray.intersectObjects(meshes, false)[0]?.object.userData.part || '' : ''
-      if (name !== info.hovered) {
-        info.hovered = name
-        for (const mesh of meshes) {
-          mesh.material.emissive.setHex(mesh.userData.part === name ? 0x236b87 : 0)
-        }
+    animateDoors(dt)
+    if (info.view === 'orbit') orbit.update()
+    if (info.view === 'walk') walk(dt)
+    for (const cart of carts) {
+      const state = cart.update(dt)
+      if (cart === hand) {
+        info.lastState = state.state
+        info.opening = state.opening
+        info.robotLink = cart.link()
+        info.browserContacts = state.contacts
+        info.colliderX = cart.local!.positions()
+        info.blockHeight = cart.local!.height()
       }
     }
-    renderer.render(scene, camera)
-    info.ready = info.lastState !== null
+    renderer.render(scene, camera())
+    info.ready = !!info.lastFacility && (!hand || !!info.lastState)
     count++
-    if (now - sample >= 500) {
-      info.fps = Math.round(count * 1000 / (now - sample))
+    if (now-sample >= 500) {
+      info.fps = Math.round(count*1000/(now-sample))
       sample = now
       count = 0
     }
-    if (now - ui > 90) {
-      update({ ...info })
-      ui = now
-    }
+    if (now-ui > 90) { publish(); ui = now }
     request = requestAnimationFrame(draw)
   }
   request = requestAnimationFrame(draw)
   return {
-    command: feed.command,
-    drop: local.drop,
+    view, select, isOpen,
+    overlay(value: Metric | null) { info.metric = value; heat.apply(info); publish() },
+    command(value: number) {
+      info.target = value
+      publish()
+      void queue.command(value)
+    },
+    drop: () => hand?.local?.drop(),
+    async toggle(id: string) {
+      const open = !isOpen(id)
+      if (info.link !== 'Live' || info.lastFacility?.target === null) {
+        overrides[id] = open
+        publish()
+        return
+      }
+      try {
+        const response = await fetch('/api/doors/'+id, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ open }), signal: AbortSignal.timeout(2500) })
+        if (!response.ok) throw Error('Door command failed')
+      } catch (err) { problem(String(err)) }
+    },
     dispose() {
       cancelAnimationFrame(request)
-      feed.close()
+      events.abort()
+      stop()
       observer.disconnect()
-      canvas.removeEventListener('pointermove', move)
-      canvas.removeEventListener('pointerleave', leave)
-      local.dispose()
+      orbit.dispose()
+      walker.dispose()
+      carts.forEach(c => c.dispose())
       ktx2.dispose()
+      reflection.dispose()
       scene.traverse(obj => {
-        if (obj instanceof T.Mesh || obj instanceof T.GridHelper) {
+        if (obj instanceof T.Mesh || obj instanceof T.LineSegments) {
           obj.geometry.dispose()
           obj.material.dispose()
         }

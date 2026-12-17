@@ -1,0 +1,12 @@
+{
+  "id": "CART-1",
+  "type": "robot",
+  "label": "Gripper cart",
+  "mount": "GRID-6-0",
+  "asset": "gripper.opt.glb",
+  "stream": "/ws/state",
+  "replay": "replay.jsonl",
+  "deck": 0.95,
+  "source": "estimate-photo",
+  "joints": "contract/parts.json"
+}
