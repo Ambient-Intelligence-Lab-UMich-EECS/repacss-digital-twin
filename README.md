@@ -1,8 +1,20 @@
 # REPACSS data hall
 
-Explore the hall in a browser. Inspect a rack. Open a pod door and walk
-down the aisle. Use the gripper on the cart to test a MuJoCo robot.
-All readings are simulated. The layout is an estimate.
+[Open the live demo](https://linzhenzhu.github.io/repacss-digital-twin/)
+
+Explore a 3D reconstruction of the REPACSS computing hall. Walk the aisle,
+inspect the equipment in each rack and follow six temperature readings on
+the ceiling strip. The rack models and placements were inferred from photos.
+The reference photos are excluded. All readings are simulated.
+
+The viewer uses React, TypeScript, Three.js (WebGPU or WebGL2) and Rapier.
+The public demo replays a 24-second recording in the browser. A local
+FastAPI server can supply a live simulation.
+
+**Sensors** opens beside the hall. Select **Aisle temperature strip** or
+the floating **TEMP-1** label to fly below the strip. Move it between
+ceiling mounts, show or hide it, adjust its sample rate or change its
+alarm threshold. These settings stay in the current tab across reloads.
 
 ## Run the saved hall
 
@@ -36,7 +48,7 @@ URL without the replay parameter. Vite forwards requests to port 8000.
 | North and south doors | Slide the two leaves. Wait for the door to open before you cross it. |
 | Inlet, Power, Utilisation | Colour the racks. Read the limits on the legend. Select Natural to clear the overlay. |
 | Rack inspector | Read the elevation from U1 to U42. Point to a node to locate its slot. Select Estimated plan to see the evidence. |
-| Gripper cart | Move the crank slider in live mode. Drop the test block with the jaws open and closed. |
+| Sensors | Toggle the panel with the toolbar button or S outside Walk. Select a reading to inspect its rack. Choose Orbit to restore the overview. |
 
 ## Model and evidence
 
@@ -45,7 +57,7 @@ stores the source of each number. Published counts give 110 CPU, 8 GPU,
 9 storage and 3 login nodes. Each uses 2U. Together they use 260U.
 The [schema](scene/schema.md) describes the unit system and plug-in format.
 See the [architecture guide](docs/ARCHITECTURE.md) for the stage contracts
-and the steps to add a sensor or a second robot.
+and the steps to add a sensor or enable the optional robot.
 
 The assumed hangar is 10 × 12 × 3.6 m. Each row has nine NetShelter SX
 42U racks. An InRow RC cooler follows racks 2, 5 and 8. This puts cooling
@@ -89,8 +101,9 @@ gripper report in `build/optimize/report.json`. The old gripper
 
 ## Streams and plug-ins
 
-Add a manifest under `scene/plugins/`. The examples attach a temperature
-strip to the aisle ceiling and the gripper to a floor cart. See the
+Add a manifest under `scene/plugins/`. The default scene includes the
+temperature strip. To try the [optional gripper cart](docs/ARCHITECTURE.md#add-a-gripper-cart),
+run `VITE_ROBOT=CART-1 make hall-app` and restart the preview. See the
 [plug-in fields](scene/schema.md) and the [gripper contract](contract/schema.md).
 The gripper crank range is 0 to 1.6 rad. Its nominal opening goes from
 50 mm to 0.598 mm. Rapier follows the MuJoCo pose. Browser contacts stay local.
@@ -117,13 +130,13 @@ robot stream. The API rejects commands in this mode.
 ## Checks
 
 Run `make test` for the Python and Node tests. They include offline Basis
-decoding, Rapier motion, stale data, stream failures, layout checks and
-USD round trips. Use an acceptance host with Playwright Chromium for the
-following commands. Record new reference images after you change the assets.
+decoding, Rapier motion, sensor sampling and persistence, stream failures,
+layout checks and USD round trips. Use an acceptance host with Playwright
+Chromium for the following commands. Record new reference images after you change the assets.
 Review the images before you use them.
 
 ```sh
-make hall-app
+VITE_ROBOT=CART-1 make hall-app
 .venv/bin/python acceptance/run_acceptance.py --update-goldens
 make acceptance
 ```
@@ -146,6 +159,13 @@ only on macOS. Use `--allow-unsafe-gpu` only for an explicit diagnostic
 run with the GPU blocklist and unsafe WebGPU overrides.
 
 ## Deploy
+
+For GitHub Pages, install the locked web dependencies with `npm ci --prefix web`
+and run `make pages`. It builds `build/pages/` from the committed assets,
+selects replay and checks asset URLs under `/repacss-digital-twin/`. No
+Python, FreeCAD or Blender installation is needed for this target. Select
+**GitHub Actions** under **Settings → Pages**. The [Pages workflow](.github/workflows/pages.yml)
+publishes on pushes to `main` or a manual run.
 
 Run `make deploy`. Extract `build/deploy/repacss-offline.zip` and serve
 the directory over HTTP. The ZIP selects replay mode. For a live site,

@@ -6,7 +6,7 @@ PYTHON ?= .venv/bin/python
 FREECAD ?= $(shell command -v FreeCADCmd || command -v freecadcmd || printf '%s' '/Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd')
 BLENDER ?= $(shell command -v blender || printf '%s' '/Applications/Blender.app/Contents/MacOS/Blender')
 
-.PHONY: all artifacts app gripper-artifacts hall-artifacts hall-app test acceptance deploy
+.PHONY: all artifacts app gripper-artifacts hall-artifacts hall-app pages test acceptance deploy
 .NOTPARALLEL:
 
 all: hall-artifacts hall-app
@@ -47,9 +47,15 @@ hall-app:
 	$(PYTHON) -c "from sim import read_replay; from contract import ROOT; read_replay(ROOT / 'artifacts/replay.jsonl')"
 	cd web && npm run build
 
+pages:
+	cd web && VITE_ROBOT= npm run build -- --mode replay --base /repacss-digital-twin/ --outDir ../build/pages
+	node -e 'const fs = require("node:fs"), path = "build/pages/index.html"; fs.writeFileSync(path, fs.readFileSync(path, "utf8").replace("<html ", "<html data-replay "))'
+	node tests/check_pages.mjs
+
 test:
 	$(PYTHON) -m pytest -q
 
+acceptance: export VITE_ROBOT := CART-1
 acceptance: app
 	$(PYTHON) acceptance/run_acceptance.py
 

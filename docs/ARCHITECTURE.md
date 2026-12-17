@@ -21,6 +21,7 @@ load the saved assets.
 | 7. Record the facility | `server/facility.py` uses the rack plan to calculate 24 seconds of simulated readings. | `artifacts/facility.jsonl` |
 | 8. Build the viewer | Vite reads the layout, the manifests and the named assets. Three.js displays the hall. React displays the controls and readings. | `web/dist/` |
 | 9. Serve the viewer | FastAPI supplies live simulation data. Nginx can serve the client and proxy the API. Use `make deploy` for local playback. | Live site or `build/deploy/repacss-offline.zip` |
+| 10. Publish the demo | `make pages` uses the committed hall and recording. The Pages workflow runs this target and deploys the output with replay enabled. | `build/pages/` at `/repacss-digital-twin/` |
 
 The gripper stages run first. The hall stages then run for the hall.
 Keep intermediate files in `build/`. Keep each saved GLB below 5,000,000
@@ -97,6 +98,21 @@ Server replay rejects commands.
 
 ## Add a sensor strip
 
+The **Sensors** panel opens on first load. Select a strip in the list or
+the 3D view to fly to it. A pulsing outline and a floating peak reading
+identify the selection. Select a rack reading to open its inspector.
+Use the toolbar or press **S** to switch panels. In Walk, **S** moves
+backwards, so use the toolbar.
+
+**Aisle position** follows mounts of the same kind on the original line
+of travel, ordered south to north. Moving a strip keeps its rack bindings.
+The panel and each coloured diode use the same sample from the 5 Hz
+facility feed. Choose 0.5, 1, 2.5 or 5 Hz. A reading at or above the
+threshold turns red. The supplied inlet strip starts at 5 Hz and 25 °C.
+Hiding the strip leaves sampling active. The viewer saves visibility,
+mount, rate and threshold in session storage by sensor ID and metric.
+They affect only this tab. The manifest remains the default for new sessions.
+
 1. Open [the supplied strip](../scene/plugins/inlet.json). Keep `TEMP-1`
    on `CEILING-2`. Choose a free mount in `scene/layout.json`.
 2. Create `scene/plugins/outlet.json` with a new ID. This example uses
@@ -123,10 +139,19 @@ Server replay rejects commands.
 
 ## Add a gripper cart
 
-1. Open [the supplied cart](../scene/plugins/gripper.json). Keep `CART-1`
-   on `GRID-6-0`. Choose a free `floor-grid` mount. Allow space for the
+The [supplied gripper](../scene/plugins/gripper.json) has `"optIn": true`.
+The catalog and `/api/layout` include the example so it can be validated.
+The default scene skips its model, recording, socket, controls and collision
+body. The shared MuJoCo API remains available to other clients.
+
+1. Run `VITE_ROBOT=CART-1 make hall-app` and restart the preview. For the
+   development server use `cd web && VITE_ROBOT=CART-1 npm run dev`.
+   Select **Gripper cart** to see the cart at `GRID-6-0`. In live mode,
+   move the crank slider. Try dropping the block with open and closed jaws.
+   Run `make hall-app` without the variable to restore the default build.
+2. To add a second cart, choose a free `floor-grid` mount. Allow space for the
    0.72 m × 0.52 m cart and for the walker.
-2. Create `scene/plugins/cart-2.json`. Use the same ID in both paths.
+   Create `scene/plugins/cart-2.json`. Use the same ID in both paths.
    Use local asset file names. This example reuses the gripper mesh and
    recording. The live simulation has a separate target.
 
@@ -148,7 +173,8 @@ Server replay rejects commands.
 
 3. Set the deck height in metres. Give each controlled cart a separate
    stream and command path. Omit `command` for read-only motion.
-4. Run `make hall-app`. Restart both services. Select **Second gripper**.
+4. Run `VITE_ROBOT=CART-1 make hall-app` to include both carts. Restart both
+   services. Select **Second gripper**.
    Close its jaws and drop the block. Select **Gripper cart** and check
    that its target and block did not change.
 5. For a different mechanism, supply its own MuJoCo feed, GLB and JSONL
@@ -180,7 +206,11 @@ services. The layout hash changes with the file.
   Exclude them from assets, source control and deployment packages.
 
 Run `.venv/bin/python -m pytest -q` and `cd web && npm run build && npm run lint`.
-Run `make acceptance` from the root on a host with a browser. Use seed 37.
+For the public demo, run `make pages` and then
+`.venv/bin/python -m tests.check_sensors` on a browser host. This checks
+the subpath, replay, sensor controls and tab reload without the API.
+Run `make acceptance` from the root on a host with a browser. This target
+opts into `CART-1` for the existing robot checks. Use seed 37.
 Check the actual backend after each navigation. WebGPU fallback and a
 missing IMG_7624 reference give `unverified` and exit code 2.
 

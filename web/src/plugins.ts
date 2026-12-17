@@ -4,14 +4,19 @@ import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import spec from '../../contract/parts.json' with { type: 'json' }
 import { assetUrl } from './assets.ts'
 import { makeDrop } from './drop.ts'
-import { mount, metrics, type Facility, type Plugin, type Robot, type Sensor } from './layout.ts'
+import { mount, type Facility, type Plugin, type Robot } from './layout.ts'
 import { commands, decode, subscribe, type Link, type State } from './stream.ts'
 
 declare const __CONTRACT_SHA__: string
 declare const __PLUGINS__: Plugin[]
-export const plugins: Plugin[] = import.meta.env?.VITE_ARTIFACT_PLUGINS
+const plugins: Plugin[] = import.meta.env?.VITE_ARTIFACT_PLUGINS
   ? JSON.parse(import.meta.env.VITE_ARTIFACT_PLUGINS) : __PLUGINS__
+// Keep examples in the catalog for explicit use, outside the scene and walker.
 export const robots = plugins.filter(p => p.type === 'robot')
+export function sceneRobots(optIn?: string) {
+  return robots.filter(p => !p.optIn || p.id === optIn)
+}
+export const activeRobots = sceneRobots(import.meta.env?.VITE_ROBOT)
 export const sensors = plugins.filter(p => p.type === 'sensor')
 
 function block(scene: T.Object3D, size: number[], at: number[], color: number) {
@@ -23,37 +28,7 @@ function block(scene: T.Object3D, size: number[], at: number[], color: number) {
   return mesh
 }
 
-export function strip(scene: T.Scene, plugin: Sensor) {
-  const point = mount(plugin)
-  const [x, y, z] = point.at
-  const group = new T.Group()
-  const above = point.kind === 'rack-top' || point.kind === 'floor-grid'
-  group.position.set(x, z+(above ? .018 : -.018), -y)
-  if (above) group.rotation.z = Math.PI
-  if (point.kind === 'rack-door') {
-    group.position.x -= Math.sign(x)*.028
-    group.rotation.set(Math.PI/2, 0, -Math.sign(x)*Math.PI/2, 'XZY')
-  }
-  scene.add(group)
-  if (point.kind === 'rack-door') {
-    const door = scene.getObjectByProperty('name', point.parent+'-door')
-    if (!door) throw Error('Missing hinged mount for ' + point.id)
-    door.attach(group)
-  }
-  const length = plugin.pitch * plugin.racks.length
-  block(group, [.034, .018, length], [0, 0, 0], 0x384145)
-  const diodes = plugin.racks.map((id, i) => {
-    const marker = block(group, [.02, .012, .034], [0, -.012, (i+.5)*plugin.pitch-length/2], 0x222222)
-    return { id, marker }
-  })
-  return (f: Facility) => {
-    for (const { id, marker } of diodes) {
-      const range = plugin.metric === 'outletC' ? { min: 24, max: 40 } : metrics[plugin.metric]
-      const value = f.racks[id][plugin.metric] * (plugin.metric === 'utilisation' ? 100 : 1)
-      marker.material.emissive.setHSL(.47 - .43*T.MathUtils.clamp((value-range.min)/(range.max-range.min), 0, 1), .9, .5)
-    }
-  }
-}
+export { strip } from './sensors.ts'
 
 function cart(scene: T.Scene, robot: Robot) {
   const [x, y, z] = mount(robot).at

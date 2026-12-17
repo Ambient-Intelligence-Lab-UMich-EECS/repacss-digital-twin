@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { initial, start, type Twin } from './scene'
 import { maxAngle, params } from './stream'
-import { robots, sensors } from './plugins'
+import { activeRobots, sensors } from './plugins'
+import { SensorPanel, SensorPeak } from './SensorPanel'
 import { layout, equipment, racks, positions, metrics, type Metric, type Rack, type Facility } from './layout'
 import './App.css'
 
@@ -21,6 +22,7 @@ const symbols = {
   orbit: 'M6 15c-8-5 3-10 11-7s4 9-7 8m-4-3 1 3-3 1M12 4v3m0 10v3M10 12h4',
   plan: 'M3 3h18v18H3zM3 9h7V3m4 18v-8h7M8 14h1',
   plug: 'M8 3v6m8-6v6M5 9h14v3a7 7 0 0 1-14 0zM12 19v3',
+  sensor: 'M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0M12 17v-6m5-5h3m-3 4h2',
   door: 'M4 21V3h16v18M7 21V5l9-1v17l-9-1M12 13h1',
   prev: 'M15 6l-6 6 6 6', next: 'M9 6l6 6-6 6',
   help: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.1',
@@ -118,7 +120,7 @@ function Alerts({ info, controls }: { info: Twin; controls?: Controls | null }) 
 }
 
 function RobotPanel({ info, controls }: { info: Twin; controls?: Controls | null }) {
-  const robot = robots.find(r => info.focus === r.id)
+  const robot = activeRobots.find(r => info.focus === r.id)
   const live = info.robotLink === 'Live' && info.target !== null
   const angle = info.lastState?.joints.crank ?? 0
   const target = live ? info.target! : angle
@@ -150,6 +152,7 @@ function RobotPanel({ info, controls }: { info: Twin; controls?: Controls | null
 
 function App() {
   const canvas = useRef<HTMLCanvasElement>(null)
+  const sensorLabel = useRef<HTMLButtonElement>(null)
   const [controls, setControls] = useState<Controls | null>(null)
   const [info, setInfo] = useState(initial)
   const [history, setHistory] = useState<Facility[]>([])
@@ -158,6 +161,7 @@ function App() {
   const [sources, setSources] = useState(false)
   const frame = info.lastFacility
   const robot = info.view === 'robot'
+  const sensor = sensors.find(s => s.id === info.sensorId)
   const index = racks.findIndex(r => r.id === info.selected)
   const rack = racks[index]
   const state = frame?.racks[rack.id]
@@ -177,7 +181,7 @@ function App() {
         setHistory(series => [...series.slice(-59), sample])
       }
       setInfo(next)
-    }, setError).then(result => {
+    }, setError, sensorLabel.current!).then(result => {
       if (closed) result.dispose()
       else { active = result; setControls(result) }
     }).catch(err => setError(String(err)))
@@ -209,6 +213,11 @@ function App() {
         <Summary frame={frame} />
         <section className="viewport" aria-label="Hall viewport">
           <canvas ref={canvas} aria-label="REPACSS digital twin" />
+          <button className="sensor-pin" ref={sensorLabel} onClick={() => controls?.locateSensor(info.sensorId)}
+            title={sensor && 'Locate '+sensor.label}>
+            {sensor && <><Icon name="sensor" />{sensor.id} · Peak
+              <SensorPeak sensor={sensor} state={info.sensorStates[sensor.id]} /></>}
+          </button>
           <nav aria-label="Camera">
             {(Object.keys(directions) as (keyof typeof directions)[]).map(v =>
               <button key={v} disabled={!info.ready} aria-pressed={info.view === v} data-view={v} onClick={() => controls?.view(v)}>
@@ -225,6 +234,7 @@ function App() {
             <div className="row"><h2>Explore the hall</h2><button onClick={() => setHelp(false)}>Close</button></div>
             <p>Orbit with the left mouse button. Pan with the right button. Use the wheel to zoom. Select a rack in any hall view.</p>
             <p>In Walk, use W A S D to move. Click to lock the pointer. Aim and click to select. Press Esc to release.</p>
+            <p>Open Sensors with S outside Walk. Select a strip to see its readings up close. Choose Orbit to return to the hall.</p>
             <p>{layout.site.name}. Published site capacities include {layout.site.solarKW} kW solar, {layout.site.windKW} kW wind,
               {' '}{layout.site.dieselKW} kW diesel and {layout.site.batteryKW} kW battery. All readings are simulated.</p>
             <p>{info.asset} · Estimated {layout.room.size.join(' × ')} m hall · {layout.pod.aisle} m aisle · {racks.length} racks</p>
@@ -236,23 +246,26 @@ function App() {
             {metricKeys.map(k => <button key={k} data-metric={k} aria-pressed={info.metric === k}
               onClick={() => controls?.overlay(k)}>{metrics[k].label}</button>)}
           </div>
+          {sensors.length > 0 && <button className="sensor-toggle" aria-label="Sensors"
+            aria-pressed={!!sensor} aria-keyshortcuts={info.view === 'walk' ? undefined : 'S'}
+            disabled={!controls} onClick={() => controls?.toggleSensors()}>
+            <Icon name="sensor" />Sensors{info.view !== 'walk' && <kbd>S</kbd>}
+          </button>}
           {info.metric ? <div className="legend">
             <span data-limit="min">{metrics[info.metric].min}</span>
             <span>{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ backgroundColor:
               `color-mix(in srgb-linear, #34669c, #ff9f49 ${i*100/11}%)` }} />)}</span>
             <span data-limit="max">{metrics[info.metric].max} {metrics[info.metric].unit}</span></div> : <span className="micro">{info.asset}</span>}
         </div>
-        <div className="plugins">
+        {activeRobots.length > 0 && <div className="plugins">
           <span className="micro">Plug-ins</span>
-          {robots.map(r => <button key={r.id} aria-pressed={robot && info.focus === r.id}
+          {activeRobots.map(r => <button key={r.id} aria-pressed={robot && info.focus === r.id}
             disabled={!info.ready} onClick={() => controls?.view('robot', r.id)}><Icon name="plug" />{r.label}</button>)}
-          {sensors.map(s => <span key={s.id} title={s.racks.join(' · ')}>{s.label} <b>
-            {frame && number(frame.racks[s.racks[0]][s.metric] * (s.metric === 'utilisation' ? 100 : 1))}
-            {' '}{s.metric === 'outletC' ? '°C' : metrics[s.metric].unit}</b></span>)}
-        </div>
+        </div>}
       </div>
       <aside>
-        {robot ? <RobotPanel info={info} controls={controls} /> : <>
+        {robot ? <RobotPanel info={info} controls={controls} /> : sensor
+          ? <SensorPanel info={info} controls={controls} /> : <>
           <section>
             <div className="row">
               <div><div className="micro">Pod 01 / Rack</div><h1 data-testid="rack-id">{rack.id}</h1></div>

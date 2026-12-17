@@ -1,6 +1,7 @@
 {
   "id": "CART-1",
   "type": "robot",
+  "optIn": true,
   "label": "Gripper cart",
   "mount": "GRID-6-0",
   "asset": "gripper.opt.glb",

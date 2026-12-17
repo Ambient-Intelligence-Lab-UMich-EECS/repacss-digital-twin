@@ -23,6 +23,7 @@ export function doorCorners(camera: T.Camera, leaves: T.Object3D[]) {
 function rackOf(hit: T.Intersection) {
   for (let obj: T.Object3D | null = hit.object; obj; obj = obj.parent) {
     const meta = obj.userData
+    if (meta.sensorId) return meta.sensorId as string
     const index = hit.instanceId
     const id = index === undefined ? meta.id : meta.ids?.[index]
     const parent = index === undefined ? meta.parent : meta.parents?.[index]

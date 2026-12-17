@@ -8,7 +8,8 @@ import { MeshBVH } from 'three-mesh-bvh'
 import { MeshoptDecoder } from 'meshoptimizer/decoder'
 import { assetUrl, hallFile } from './assets.ts'
 import { layout, racks, fraction, type Facility, type Metric, type View } from './layout.ts'
-import { addRobot, cartControls, plugins, robots, sensors, strip } from './plugins.ts'
+import { addRobot, cartControls, activeRobots, sensors, strip } from './plugins.ts'
+import type { SensorSettings, SensorState } from './sensors.ts'
 import { makeWalker } from './navigation.ts'
 import { doorCorners, rackPicker } from './picking.ts'
 import { doorState, facilityChannel, params, subscribe, type Link, type State } from './stream.ts'
@@ -31,6 +32,8 @@ export type Twin = {
   target: number | null
   view: View
   selected: string
+  sensorId: string
+  sensorStates: Record<string, SensorState>
   player: { x: number; y: number; heading: number }
   metric: Metric | null
   overlay: Record<string, number>
@@ -48,12 +51,19 @@ export const initial: Twin = {
   link: 'Connecting', robotLink: 'Connecting', asset: '', seed: Number(params.get('seed') || 37),
   browserContacts: 0, colliderX: [], blockHeight: null, target: null, hovered: '', locked: false,
   view: 'orbit', selected: racks[0].id, player: { x: 0, y: -2.6, heading: 0 }, metric: null,
+  sensorId: sensors[0]?.id ?? '', sensorStates: {},
   overlay: {}, textures: { hall: false, robot: false }, focus: '',
 }
 
 const point = ([x, y, z]: number[]) => new T.Vector3(x, z, -y)
 const photo = params.get('camera') === 'IMG_7624'
 const speed = 1.75
+
+// S is the backward movement key for the entire Walk view, including before pointer lock.
+export function sensorShortcut(event: KeyboardEvent, view: View) {
+  return view !== 'walk' && event.code === 'KeyS' && !event.repeat && !event.metaKey &&
+    !event.ctrlKey && !event.altKey && !event.isComposing
+}
 
 // The orbit target can be 22 m away. From inside the hall even the room
 // diagonal is under 17 m. The plan looks straight down from 16 m.
@@ -157,13 +167,14 @@ function overlays(scene: T.Scene) {
           values[id] = level.value
         }
       }
-      outline.visible = !photo && info.view !== 'robot'
+      outline.visible = !photo && info.view !== 'robot' && !info.sensorId
       info.overlay = values
     },
   }
 }
 
-export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => void, problem: (text: string) => void) {
+export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => void, problem: (text: string) => void,
+  sensorLabel: HTMLElement) {
   const info: Twin = window.__twin = { ...initial, textures: { hall: false, robot: false } }
   const renderer = new T.WebGPURenderer({
     canvas, antialias: true, forceWebGL: params.get('renderer') === 'webgl2',
@@ -190,7 +201,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   orbit.enableDamping = true
   const ktx2 = new KTX2Loader().detectSupport(renderer)
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2)
-  const [model, walker] = await Promise.all([loader.loadAsync(assetUrl(hallFile)), makeWalker(plugins)])
+  const [model, walker] = await Promise.all([loader.loadAsync(assetUrl(hallFile)), makeWalker(activeRobots)])
   const hall = model.scene
   if (hall.userData.layout_sha256 !== __LAYOUT_SHA__) throw Error('Rebuild the hall after a layout change')
   info.asset = hall.userData.source
@@ -227,8 +238,9 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   })
   if (!info.textures.hall) throw Error('KTX2 floor textures did not load')
   const heat = overlays(scene)
-  const strips = sensors.map(sensor => strip(scene, sensor))
-  const carts = await Promise.all(robots.map(r => addRobot(scene, loader, r, info.seed, problem)))
+  const strips = new Map(sensors.map(sensor => [sensor.id, strip(scene, sensor)]))
+  info.sensorStates = Object.fromEntries([...strips].map(([id, sensor]) => [id, sensor.state]))
+  const carts = await Promise.all(activeRobots.map(r => addRobot(scene, loader, r, info.seed, problem)))
   const defaultCart = carts.find(c => c.robot.command === '/cmd' && c.hand) ?? carts.find(c => c.hand)
   const controls = cartControls(carts, () => info.focus)
   const pickRack = rackPicker(scene)
@@ -238,7 +250,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     info.lastFacility = state
     doorsState.receive(state)
     for (const cart of carts) cart.facility(state, info.link === 'Live')
-    for (const refresh of strips) refresh(state)
+    for (const refresh of strips.values()) refresh(state)
     heat.apply(info)
   }, value => {
     info.link = value
@@ -269,6 +281,10 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   const down = new T.Vector2()
   const camera = () => info.view === 'plan' ? plan : perspective
   const publish = () => update({ ...info })
+  let flight: { eye: T.Vector3; target: T.Vector3; start: number } | undefined
+  let lastSensor = info.sensorId
+  let closeUp = false
+  orbit.addEventListener('start', () => { flight = undefined })
   function syncFocus() {
     const cart = controls.selected()
     Object.assign(info, controls.telemetry())
@@ -276,9 +292,13 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     info.ready = !!info.lastFacility && (!cart?.hand || !!info.lastState)
   }
   function view(value: View, focus = defaultCart?.robot.id || '') {
+    flight = undefined
+    closeUp = false
+    orbit.maxPolarAngle = Math.PI * .49
     keys.clear()
     if (document.pointerLockElement === canvas) document.exitPointerLock()
     info.view = value
+    if (value === 'robot') info.sensorId = ''
     info.focus = focus
     syncFocus()
     info.hovered = ''
@@ -303,7 +323,38 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     publish()
   }
   view(photo ? 'walk' : params.get('view') === 'robot' && defaultCart ? 'robot' : 'orbit')
+  function locateSensor(id: string) {
+    const sensor = strips.get(id)
+    if (!sensor) return
+    if (!sensor.group.visible) sensor.configure({ visible: true })
+    const eye = camera().position.clone()
+    const target = info.view === 'orbit' ? orbit.target.clone() : info.view === 'plan'
+      ? new T.Vector3() : perspective.getWorldDirection(new T.Vector3()).add(eye)
+    if (info.view !== 'orbit') view('orbit')
+    info.sensorId = lastSensor = id
+    orbit.maxPolarAngle = Math.PI * .98
+    closeUp = true
+    flight = { eye, target, start: performance.now() }
+    heat.apply(info)
+    publish()
+  }
+  function toggleSensors() {
+    if (info.view === 'robot') view('orbit')
+    info.sensorId = info.sensorId ? '' : lastSensor
+    if (!info.sensorId && closeUp) view('orbit')
+    heat.apply(info)
+    publish()
+  }
+  function configureSensor(change: Partial<SensorSettings>) {
+    const sensor = strips.get(info.sensorId)
+    if (!sensor) return
+    sensor.configure(change)
+    if (change.visible === false && closeUp) view('orbit')
+    if ((change.mount || change.visible) && sensor.group.visible) locateSensor(info.sensorId)
+    else publish()
+  }
   function select(id: string) {
+    if (info.sensorId) toggleSensors()
     info.selected = id
     heat.apply(info)
     publish()
@@ -325,12 +376,17 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   function release(event: PointerEvent) {
     if (event.button || info.view === 'robot' || down.distanceTo(new T.Vector2(event.clientX, event.clientY)) > 5) return
     const id = pick(event)
+    if (strips.has(id)) return locateSensor(id)
     if (id) select(id)
     if (info.view === 'walk' && !document.pointerLockElement) {
       Promise.resolve(canvas.requestPointerLock()).catch(() => problem('Mouse look needs pointer lock. Click the view to retry.'))
     }
   }
   function keydown(event: KeyboardEvent) {
+    if (!photo && strips.size && sensorShortcut(event, info.view)) {
+      toggleSensors()
+      return
+    }
     if (info.view !== 'walk' || (event.target instanceof HTMLInputElement)) return
     keys.add(event.code)
   }
@@ -396,6 +452,14 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
     const dt = Math.min(.1, (now-last)/1000)
     last = now
     animateDoors(dt)
+    const selected = strips.get(info.sensorId)
+    if (flight && selected) {
+      const t = T.MathUtils.smoothstep(now, flight.start, flight.start+850)
+      const pose = selected.pose(perspective.aspect)
+      perspective.position.lerpVectors(flight.eye, pose.eye, t)
+      orbit.target.lerpVectors(flight.target, pose.target, t)
+      if (t === 1) flight = undefined
+    }
     if (info.view === 'orbit') orbit.update()
     if (info.view === 'walk') walk(dt)
     for (const wall of walls) {
@@ -404,8 +468,18 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
         (perspective.position.x-x)*x + (perspective.position.z-z)*z < 0)
     }
     for (const cart of carts) cart.update(dt)
+    for (const sensor of strips.values()) sensor.pulse(!photo && sensor === selected, now)
     syncFocus()
     renderer.render(scene, camera())
+    // Project after rendering so the label follows both the camera and moving hinges.
+    let showLabel = !photo && !!selected?.group.visible
+    if (showLabel && selected) {
+      const { x, y, z } = selected.group.getWorldPosition(centre).project(camera())
+      showLabel = z >= -1 && z <= 1 && Math.abs(x) < 1 && Math.abs(y) < 1
+      sensorLabel.style.left = (1+x)*50+'%'
+      sensorLabel.style.top = (1-y)*50+'%'
+    }
+    sensorLabel.style.visibility = showLabel ? 'visible' : 'hidden'
     count++
     if (now-sample >= 500) {
       info.fps = Math.round(count*1000/(now-sample))
@@ -417,7 +491,7 @@ export async function start(canvas: HTMLCanvasElement, update: (state: Twin) => 
   }
   request = requestAnimationFrame(draw)
   return {
-    view, select, isOpen,
+    view, select, isOpen, locateSensor, toggleSensors, configureSensor,
     overlay(value: Metric | null) { info.metric = value; heat.apply(info); publish() },
     command(value: number) {
       void controls.command(value)

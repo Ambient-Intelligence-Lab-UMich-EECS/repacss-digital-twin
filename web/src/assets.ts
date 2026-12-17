@@ -8,5 +8,5 @@ export const facilityFile = import.meta.env?.VITE_FACILITY_FILE ?? 'facility.jso
 export function assetUrl(file: string) {
   // Accept the same short keys as make_artifact.py in the normal app too.
   const key = file.replace(/\.(?:opt\.)?(?:glb|jsonl)$/, '')
-  return urls[file] ?? urls[key] ?? './assets/' + file
+  return urls[file] ?? urls[key] ?? (import.meta.env?.BASE_URL ?? './') + 'assets/' + file
 }
